@@ -1,0 +1,34 @@
+node_modules/
+.next/
+out/
+build/
+
+# banco local + backups
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+backups/
+
+# fotos das peças (ficam junto com o banco, não no repositório)
+/public/uploads
+
+# Keep environment variables out of version control
+.env
+.env*.local
+
+# Prisma Client gerado
+/src/generated/prisma
+
+# carimbo de data do inicializador
+iniciar/.ultimo-check
+
+next-env.d.ts
+*.tsbuildinfo
+.DS_Store
+
+# configs locais de ferramentas de IA
+.claude/
+.agents/
+.windsurf/
+skills-lock.json

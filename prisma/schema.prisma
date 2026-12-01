@@ -1,0 +1,361 @@
+// Calc3D — controle de impressões 3D
+//
+// REGRA MONETÁRIA DO PROJETO:
+//   - VALORES (o que foi pago / o que custou) são Int em CENTAVOS -> sufixo `Cents`
+//   - TAXAS por unidade (R$/kWh, R$/g) são Float em REAIS, porque precisam de
+//     precisão sub-centavo (tarifa 0,8532 R$/kWh; rolo de R$85/1000g = R$0,085/g)
+//   O arredondamento para centavos acontece uma única vez, no total.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+// Prisma 7: a URL vive em prisma.config.ts (CLI) e no driver adapter (runtime).
+datasource db {
+  provider = "sqlite"
+}
+
+/// Registro único (id sempre = 1) com os parâmetros globais.
+model Configuracao {
+  id                    Int      @id @default(1)
+  custoKwh              Float    @default(0.85) // R$/kWh
+  moeda                 String   @default("BRL")
+  custoMaoObraHoraCents Int      @default(0)
+  margemPadraoPct       Float    @default(0) // markup sobre o custo, não margem sobre o preço
+  usarDepreciacao       Boolean  @default(false)
+  alertaEstoqueG        Float    @default(150) // avisa quando o rolo cair abaixo disso
+  backupAutomatico      Boolean  @default(true) // cópia diária do .db ao abrir o painel
+
+  // --- precificação de venda (padrões do painel de preço do projeto) ---
+  /// % que o marketplace/maquininha retém sobre o preço final.
+  taxaPlataformaPct  Float  @default(0)
+  /// Parcela fixa por venda (tarifa por transação), em centavos.
+  taxaFixaVendaCents Int    @default(0)
+  /// Embalagem e envio que saem do seu bolso em cada venda.
+  custoEmbalagemCents Int   @default(0)
+  /// nenhum | real | noventa | dez — sempre arredonda para cima.
+  arredondarPreco    String @default("nenhum")
+  /// Imposto sobre a receita (MEI, Simples). 0 = não incide.
+  impostoPct         Float  @default(0)
+
+  // --- prazos (fase 5.4) ---
+  /// Prazo de entrega sugerido para uma encomenda, em dias. 0 = não sugerir.
+  prazoEntregaDias     Int @default(0)
+  /// Em quantos dias o dinheiro cai. Marketplace costuma pagar em D+30.
+  prazoRecebimentoDias Int @default(30)
+
+  atualizadoEm DateTime @updatedAt
+}
+
+model Impressora {
+  id     String  @id @default(cuid())
+  nome   String
+  modelo String?
+
+  /// Consumo MÉDIO medido na tomada, não a potência nominal da fonte.
+  potenciaMediaW Float
+
+  valorCompraCents         Int?
+  vidaUtilHoras            Float?
+  custoManutencaoHoraCents Int      @default(0)
+  ativa                    Boolean  @default(true)
+  criadoEm                 DateTime @default(now())
+
+  impressoes Impressao[]
+}
+
+/// Um registro = um rolo físico comprado.
+model Filamento {
+  id       String @id @default(cuid())
+  marca    String
+  material String // PLA, PETG, ABS, TPU, ASA...
+  cor      String
+
+  densidade     Float? // g/cm³, opcional: converte volume -> gramas
+  pesoLiquidoG  Float  @default(1000) // peso do filamento, já sem o carretel
+  pesoRestanteG Float
+
+  precoPagoCents Int
+  freteCents     Int @default(0) // rateado; entra no custo por grama
+
+  dataCompra DateTime @default(now())
+  fornecedor String?
+  url        String?
+  status     String   @default("ativo") // ativo | acabado | arquivado
+  criadoEm   DateTime @default(now())
+
+  consumos ImpressaoFilamento[]
+
+  @@index([status])
+}
+
+/// Um registro = um lote comprado (100 parafusos, 50 ímãs...).
+model PecaComprada {
+  id        String @id @default(cuid())
+  nome      String
+  categoria String // parafuso | ima | rolamento | eletronica | outro
+
+  qtdComprada Int
+  qtdRestante Int // decrementado ao usar a peça num projeto
+
+  precoTotalCents Int
+  freteCents      Int @default(0) // rateado; entra no custo unitário
+
+  dataCompra DateTime @default(now())
+  fornecedor String?
+  url        String?
+  arquivada  Boolean  @default(false)
+  criadoEm   DateTime @default(now())
+
+  usos ProjetoPeca[]
+
+  @@index([arquivada])
+}
+
+/// Um item do CATÁLOGO: o que você vende, independente de quantas vezes já
+/// imprimiu. Quem produz é o `Projeto`, que vira ordem de produção de um
+/// produto — o mesmo vaso impresso em três lotes é um produto e três ordens.
+///
+/// Sem esta separação, "o vaso espiral" não tem onde morar: cada lote teria seu
+/// próprio preço de tabela e seu próprio saldo de prateleira, e a pergunta
+/// "quantos vasos eu tenho?" só teria resposta somando projetos na mão.
+model Produto {
+  id        String  @id @default(cuid())
+  nome      String
+  descricao String?
+
+  /// Por quanto UMA unidade sai. Subiu do projeto para cá na fase 6: o preço é
+  /// do catálogo, não do lote. Projeto sem produto continua com o preço dele
+  /// (ver `Projeto.precoTabelaCents`), senão vender uma impressão avulsa pelo
+  /// atalho passaria a exigir cadastro de produto.
+  precoTabelaCents Int?
+
+  /// Descontinuado sai das listas de venda mas continua no histórico: o pedido
+  /// de março vendeu um produto que hoje não se faz mais, e apagá-lo do
+  /// catálogo não desfaz aquela venda.
+  ativo Boolean @default(true)
+
+  /// Caminho público da foto do produto (ex.: /uploads/abc.jpg).
+  foto String?
+
+  criadoEm DateTime @default(now())
+
+  /// As ordens de produção. O custo do produto é a média ponderada delas.
+  projetos   Projeto[]
+  vendaItens VendaItem[]
+
+  @@index([ativo])
+}
+
+/// Agrupa impressões e peças compradas em um objeto final.
+///
+/// A partir da fase 6 ele é também a ORDEM DE PRODUÇÃO de um produto: um lote,
+/// com o custo daquele lote. Sem produto, continua sendo o que sempre foi.
+model Projeto {
+  id        String  @id @default(cuid())
+  nome      String
+  descricao String?
+  status    String  @default("em_andamento") // em_andamento | concluido
+
+  /// De qual produto este lote é. Null = projeto solto (o caso de quem ainda
+  /// não montou catálogo, e o do atalho "Vender" da lista de impressões).
+  produtoId String?
+  produto   Produto? @relation(fields: [produtoId], references: [id], onDelete: SetNull)
+
+  dataInicio DateTime  @default(now())
+  dataFim    DateTime?
+
+  horasMaoObra Float @default(0)
+
+  /// Por quanto UMA unidade deste projeto sai — a intenção, gravada pelo painel
+  /// de precificação. O que de fato saiu está em `VendaItem.precoUnitarioCents`:
+  /// preço de tabela é catálogo, preço da venda é história.
+  ///
+  /// Tendo produto, quem manda é o `Produto.precoTabelaCents`: o preço é do
+  /// catálogo, e dois lotes do mesmo vaso não podem valer coisas diferentes.
+  /// Este campo continua valendo para o projeto solto.
+  precoTabelaCents Int?
+
+  /// Caminho público da foto do objeto final (ex.: /uploads/abc.jpg).
+  foto String?
+
+  criadoEm DateTime @default(now())
+
+  impressoes Impressao[]
+  pecas      ProjetoPeca[]
+  vendaItens VendaItem[]
+
+  @@index([status])
+  @@index([produtoId])
+}
+
+/// Um pedido. Pode levar itens de projetos diferentes num frete só — é por isso
+/// que a venda tem cabeçalho e linhas em vez de ser uma tabela achatada.
+model Venda {
+  id     String   @id @default(cuid())
+  data   DateTime @default(now())
+  /// reservado | pago | enviado | entregue | cancelado | devolvido
+  /// Ver STATUS_VENDA em lib/venda.ts: é lá que se decide o que conta como
+  /// receita e o que segura estoque.
+  status String   @default("pago")
+
+  /// Texto livre ("Mercado Livre", "Shopee", "mão"). Um canal não precisa de
+  /// cadastro: as taxas dele já ficam congeladas na própria venda, e a lista
+  /// de canais sai dos valores já usados — mesma ideia do fornecedor do rolo.
+  canal       String  @default("")
+  comprador   String?
+  observacoes String?
+
+  descontoCents       Int @default(0) // desconto dado no pedido
+  freteCobradoCents   Int @default(0) // o cliente pagou -> RECEITA
+  freteEmbalagemCents Int @default(0) // VOCÊ pagou (caixa, etiqueta, postagem) -> CUSTO
+
+  // --- snapshots congelados no momento da venda ---
+  // Mexer na configuração depois não pode reescrever o lucro de uma venda
+  // fechada, nem uma venda no Mercado Livre virar venda na mão.
+  taxaPlataformaPctSnap Float @default(0)
+  taxaFixaCents         Int   @default(0)
+  impostoPctSnap        Float @default(0)
+
+  /// Marketplace paga em D+30: null = vendido, o dinheiro ainda não caiu.
+  dataRecebimento DateTime?
+  /// Quando o dinheiro DEVE cair. Sem isto, "a receber" não tem vencimento e
+  /// um pagamento que atrasou fica indistinguível de um que só não venceu.
+  previsaoRecebimento DateTime?
+
+  /// Encomenda: data prometida ao comprador. Null = pronta-entrega, sem prazo.
+  prazoEntrega DateTime?
+
+  // --- devolução (só valem com status = devolvido) ---
+  // Devolver não desfaz o gasto: o filamento queimou, a postagem foi paga e a
+  // taxa da plataforma às vezes fica retida. Estes três campos são o que
+  // separa uma devolução barata de uma cara — ver `prejuizoDevolucao`.
+  /// A peça voltou vendável? Não = sumiu do estoque e o custo dela é perda.
+  pecaVoltouEstoque Boolean @default(true)
+  /// A plataforma estornou a taxa? O normal é não.
+  taxaEstornada     Boolean @default(false)
+  /// Frete de retorno, retrabalho: o que a devolução custou a mais.
+  custoDevolucaoCents Int   @default(0)
+
+  criadoEm DateTime @default(now())
+
+  itens VendaItem[]
+
+  @@index([data])
+  @@index([status])
+}
+
+/// Uma linha do pedido: tantas unidades de um projeto por tal preço.
+model VendaItem {
+  id      String @id @default(cuid())
+  vendaId String
+  venda   Venda  @relation(fields: [vendaId], references: [id], onDelete: Cascade)
+
+  /// Null = item sem projeto. São dois casos diferentes com o mesmo null, e é
+  /// o `avulso` que os separa: nasceu sem projeto ou perdeu o projeto depois.
+  projetoId String?
+  projeto   Projeto? @relation(fields: [projetoId], references: [id], onDelete: SetNull)
+
+  /// O produto vendido, ao lado do projeto e não no lugar dele: o produto diz
+  /// O QUE saiu, o projeto diz DE QUAL LOTE saiu. Toda venda anterior à fase 6
+  /// fica com null aqui e continua valendo — a linha pertence ao produto do seu
+  /// projeto (ver `itemDoProduto` em lib/produto.ts).
+  produtoId String?
+  produto   Produto? @relation(fields: [produtoId], references: [id], onDelete: SetNull)
+  /// Item avulso (revenda, peça sem projeto): nasceu sem projeto e o custo foi
+  /// digitado à mão. Sem esta marca, um avulso ficaria igual a uma linha cujo
+  /// projeto foi apagado — e a tela diria "projeto apagado" para quem nunca
+  /// teve projeto nenhum.
+  avulso    Boolean  @default(false)
+  /// Congela o nome: a venda sobrevive ao projeto ser apagado, do mesmo jeito
+  /// que a impressão perde o vínculo mas mantém o custo.
+  descricao String
+
+  quantidade         Int @default(1)
+  precoUnitarioCents Int
+
+  /// R$/un do projeto no momento da venda. Sem este snapshot, vincular uma
+  /// impressão nova a um projeto já vendido reescreveria o lucro daquela venda.
+  /// Float em reais + total em centavos, igual ao ProjetoPeca.custoUnitarioSnap.
+  custoUnitarioSnap Float
+  custoCents        Int
+
+  @@index([vendaId])
+  @@index([projetoId])
+  @@index([produtoId])
+}
+
+/// Peça comprada consumida por um projeto.
+model ProjetoPeca {
+  id             String       @id @default(cuid())
+  projetoId      String
+  projeto        Projeto      @relation(fields: [projetoId], references: [id], onDelete: Cascade)
+  pecaCompradaId String
+  peca           PecaComprada @relation(fields: [pecaCompradaId], references: [id])
+
+  quantidadeUsada   Int
+  /// Congelado pelo mesmo motivo dos snapshots da impressão: corrigir o preço
+  /// de um lote antigo não pode reescrever o custo de um projeto já fechado.
+  custoUnitarioSnap Float
+  custoCents        Int
+
+  // Uma peça entra uma vez por projeto; usar de novo soma na linha existente.
+  @@unique([projetoId, pecaCompradaId])
+  @@index([pecaCompradaId])
+}
+
+model Impressao {
+  id           String     @id @default(cuid())
+  nome         String
+  data         DateTime   @default(now())
+  impressoraId String
+  impressora   Impressora @relation(fields: [impressoraId], references: [id])
+
+  // Impressão avulsa fica sem projeto. Apagar o projeto não apaga o histórico
+  // de custo da impressão — o vínculo simplesmente cai.
+  projetoId String?
+  projeto   Projeto? @relation(fields: [projetoId], references: [id], onDelete: SetNull)
+
+  tempoHoras      Float
+  qtdPecas        Int     @default(1)
+  status          String  @default("sucesso") // sucesso | falha | parcial
+  custoExtraCents Int     @default(0)
+  observacoes     String?
+
+  /// Caminho público da foto da peça impressa (ex.: /uploads/abc.jpg).
+  foto String?
+
+  // --- snapshots congelados no momento do registro ---
+  // Sem isso, editar o preço de um rolo antigo reescreveria todo o histórico.
+  custoKwhSnap          Float
+  potenciaWSnap         Float
+  custoFilamentoCents   Int
+  custoEnergiaCents     Int
+  custoDepreciacaoCents Int   @default(0)
+  custoManutencaoCents  Int   @default(0)
+  custoTotalCents       Int
+
+  criadoEm DateTime             @default(now())
+  consumos ImpressaoFilamento[]
+
+  @@index([data])
+  @@index([status])
+  @@index([projetoId])
+}
+
+/// Consumo de um rolo específico dentro de uma impressão (suporta multimaterial).
+model ImpressaoFilamento {
+  id          String    @id @default(cuid())
+  impressaoId String
+  impressao   Impressao @relation(fields: [impressaoId], references: [id], onDelete: Cascade)
+  filamentoId String
+  filamento   Filamento @relation(fields: [filamentoId], references: [id])
+
+  gramasUsadas      Float
+  custoPorGramaSnap Float // R$/g congelado
+  custoCents        Int
+
+  @@index([impressaoId])
+  @@index([filamentoId])
+}
