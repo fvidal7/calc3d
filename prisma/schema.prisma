@@ -339,6 +339,12 @@ model Impressao {
   projetoId String?
   projeto   Projeto? @relation(fields: [projetoId], references: [id], onDelete: SetNull)
 
+  /// A lista a que ela pertence. É daqui que a lista tira o que já está feito:
+  /// assim entra também o que foi digitado à mão ou impresso antes de a lista
+  /// existir. `Trabalho.listaId` só diz para qual lista falta imprimir.
+  listaId String?
+  lista   Lista?  @relation(fields: [listaId], references: [id], onDelete: SetNull)
+
   /// De qual modelo do catálogo saiu, e de qual arquivo. Null nas impressões
   /// digitadas à mão.
   produtoId String?
@@ -374,6 +380,7 @@ model Impressao {
 
   @@index([data])
   @@index([status])
+  @@index([listaId])
   @@index([projetoId])
   @@index([produtoId])
 }
@@ -491,5 +498,6 @@ model Lista {
 
   criadoEm DateTime @default(now())
 
-  itens Trabalho[]
+  itens      Trabalho[]
+  impressoes Impressao[]
 }

@@ -4,6 +4,7 @@ import { FotoBotao } from "@/components/FotoUpload";
 import { ImpressaoForm } from "@/components/ImpressaoForm";
 import { Placa } from "@/components/Placa";
 import { Button, PageHeader } from "@/components/ui";
+import { getListasOpt } from "@/lib/catalogo";
 import { custoPorGrama } from "@/lib/custo";
 import { prisma } from "@/lib/db";
 import { formatData } from "@/lib/money";
@@ -20,12 +21,16 @@ export default async function EditarImpressaoPage({
   const { id } = await params;
   const imp = await prisma.impressao.findUnique({
     where: { id },
-    include: { consumos: true, produto: { select: { id: true, nome: true } } },
+    include: {
+      consumos: true,
+      produto: { select: { id: true, nome: true } },
+      projeto: { select: { id: true, nome: true } },
+    },
   });
   if (!imp) notFound();
 
   const usados = new Map(imp.consumos.map((c) => [c.filamentoId, c]));
-  const [impressoras, filamentos, projetos, config] = await Promise.all([
+  const [impressoras, filamentos, listas, config] = await Promise.all([
     prisma.impressora.findMany({
       where: { OR: [{ ativa: true }, { id: imp.impressoraId }] },
       orderBy: { nome: "asc" },
@@ -34,10 +39,7 @@ export default async function EditarImpressaoPage({
       where: { OR: [{ status: "ativo" }, { id: { in: [...usados.keys()] } }] },
       orderBy: [{ marca: "asc" }, { material: "asc" }],
     }),
-    prisma.projeto.findMany({
-      orderBy: { criadoEm: "desc" },
-      select: { id: true, nome: true },
-    }),
+    getListasOpt(imp.listaId),
     getConfiguracao(),
   ]);
 
@@ -82,7 +84,8 @@ export default async function EditarImpressaoPage({
       <ImpressaoForm
         custoKwh={imp.custoKwhSnap}
         usarDepreciacao={config.usarDepreciacao || imp.custoDepreciacaoCents > 0}
-        projetos={projetos}
+        listas={listas}
+        projeto={imp.projeto}
         inicial={{
           ...imp,
           modo: "editar",

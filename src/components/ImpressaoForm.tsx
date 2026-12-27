@@ -20,6 +20,7 @@ import {
   parseDecimal,
   parseHoras,
 } from "@/lib/money";
+import type { ListaOpt } from "@/lib/catalogo";
 import { sugerirNome } from "@/lib/nomes";
 import { acharRolo, type RoloParaCasar } from "@/lib/rolos";
 import type { ParteImpressa } from "@/lib/tresmf";
@@ -44,7 +45,6 @@ export type FilamentoOpt = RoloParaCasar & {
   custoPorGrama: number;
 };
 
-export type ProjetoOpt = { id: string; nome: string };
 
 /** De onde o formulário parte quando não é uma impressão em branco. */
 export type ImpressaoInicial = {
@@ -55,6 +55,7 @@ export type ImpressaoInicial = {
   data: Date;
   impressoraId: string;
   projetoId: string | null;
+  listaId: string | null;
   tempoHoras: number;
   qtdPecas: number;
   custoExtraCents: number;
@@ -71,17 +72,20 @@ const gramasParaInput = (g: number) =>
 export function ImpressaoForm({
   impressoras,
   filamentos,
-  projetos,
-  projetoInicial,
+  listas,
+  listaInicial,
+  projeto,
   inicial,
   custoKwh,
   usarDepreciacao,
 }: {
   impressoras: ImpressoraOpt[];
   filamentos: FilamentoOpt[];
-  projetos: ProjetoOpt[];
-  /** Vem de /impressoes/nova?projeto=..., quando se registra a partir do projeto. */
-  projetoInicial?: string;
+  listas: ListaOpt[];
+  /** Vem de /impressoes/nova?lista=..., quando se registra a partir da lista. */
+  listaInicial?: string;
+  /** Só quando já faz parte de um. Muda-se isso na tela do projeto. */
+  projeto?: { id: string; nome: string } | null;
   inicial?: ImpressaoInicial;
   custoKwh: number;
   usarDepreciacao: boolean;
@@ -298,18 +302,22 @@ export function ImpressaoForm({
           </Field>
 
           <Field
-            label="Projeto (opcional)"
-            hint="O custo desta impressão entra no total do projeto."
+            label="Lista (opcional)"
+            hint={projeto ? `Também faz parte do projeto ${projeto.nome}.` : undefined}
           >
-            <Select name="projetoId" defaultValue={projetoInicial ?? inicial?.projetoId ?? ""}>
-              <option value="">Impressão avulsa</option>
-              {projetos.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.nome}
+            <Select
+              name="listaId"
+              defaultValue={listaInicial ?? (editando ? (inicial.listaId ?? "") : "")}
+            >
+              <option value="">Nenhuma</option>
+              {listas.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.nome}
                 </option>
               ))}
             </Select>
           </Field>
+          {projeto && <input type="hidden" name="projetoId" value={projeto.id} />}
         </div>
 
         {/* --- filamentos consumidos --- */}

@@ -16,6 +16,7 @@ import {
   type MaquinaDaFila,
   type RoloDaFila,
 } from "./fila";
+import { formatDia, formatHoras } from "./money";
 import { fonteDoArquivo, levaDoArquivo, nomeLegivel } from "./nomes";
 import { imagensDaPasta } from "./pasta";
 import { acharRolo, familiaDoHex, hexDoRolo, type RoloParaCasar } from "./rolos";
@@ -47,7 +48,8 @@ async function getContexto() {
   const repetida = (cor: string) => filamentos.filter((f) => f.cor === cor).length > 1;
   const rolos: RoloDaFila[] = filamentos.map((f) => ({
     id: f.id,
-    nome: repetida(f.cor) ? `${f.cor}, ${f.marca}` : f.cor,
+    // Marca desconhecida costuma ser cadastrada como "-", que não distingue nada.
+    nome: repetida(f.cor) && /\p{L}/u.test(f.marca) ? `${f.cor}, ${f.marca}` : f.cor,
     hex: hexDoRolo(f),
     material: f.material,
     custoPorGrama: custoPorGrama(f.precoPagoCents, f.freteCents, f.pesoLiquidoG),
@@ -131,8 +133,22 @@ function getModelosOpt(): Promise<ModeloOpt[]> {
   });
 }
 
+export type ListaOpt = { id: string; nome: string };
+
+/** As listas abertas, da mais nova para a mais velha. */
+export function getListasOpt(
+  /** A lista em que a impressão já está: aparece mesmo arquivada. */
+  incluir?: string | null,
+): Promise<ListaOpt[]> {
+  return prisma.lista.findMany({
+    where: { OR: [{ arquivada: false }, ...(incluir ? [{ id: incluir }] : [])] },
+    orderBy: { criadoEm: "desc" },
+    select: { id: true, nome: true },
+  });
+}
+
 export async function getInicio() {
-  const [ctx, trabalhos, ultimas, modelos] = await Promise.all([
+  const [ctx, trabalhos, ultimas, modelos, listas] = await Promise.all([
     getContexto(),
     prisma.trabalho.findMany({
       where: { estado: { in: ["novo", "fila"] } },
@@ -153,6 +169,7 @@ export async function getInicio() {
       },
     }),
     getModelosOpt(),
+    getListasOpt(),
   ]);
 
   const novos = trabalhos.filter((t) => t.estado === "novo");
@@ -163,6 +180,7 @@ export async function getInicio() {
   return {
     contexto: { rolos: ctx.rolos, maquina: ctx.maquina } satisfies Contexto,
     modelos,
+    listas,
     temImpressora: ctx.temImpressora,
     alertaEstoqueG: ctx.alertaEstoqueG,
     recentes: novos
@@ -334,11 +352,7 @@ export async function getModelo(id: string) {
       where: { estado: "fila", arquivo: { produtoId: id } },
       select: { arquivoId: true },
     }),
-    prisma.lista.findMany({
-      where: { arquivada: false },
-      orderBy: { criadoEm: "desc" },
-      select: { id: true, nome: true },
-    }),
+    getListasOpt(),
     prisma.produto.findMany({
       where: { fonte: { not: null } },
       select: { fonte: true },
@@ -386,65 +400,134 @@ export async function getModelo(id: string) {
  * Listas
  * ------------------------------------------------------------------ */
 
-export async function getListas() {
-  const listas = await prisma.lista.findMany({
-    orderBy: [{ arquivada: "asc" }, { criadoEm: "desc" }],
-    include: {
-      itens: {
-        where: { estado: { not: "dispensado" } },
-        orderBy: { criadoEm: "asc" },
-        include: {
-          arquivo: { select: { miniatura: true, tempoHoras: true } },
-          impressao: { select: { custoTotalCents: true } },
-        },
-      },
-    },
-  });
+const IMPRESSAO_DA_LISTA = {
+  id: true,
+  nome: true,
+  data: true,
+  status: true,
+  custoTotalCents: true,
+  miniatura: true,
+  foto: true,
+} as const;
 
-  return listas.map((l) => {
-    const feitos = l.itens.filter((i) => i.estado === "feito");
-    const faltam = l.itens.filter((i) => i.estado !== "feito");
-    return {
-      id: l.id,
-      nome: l.nome,
-      nota: l.nota,
-      arquivada: l.arquivada,
-      total: l.itens.length,
-      feitos: feitos.length,
-      faltamHoras: faltam.reduce((s, i) => s + i.arquivo.tempoHoras, 0),
-      gastoCents: feitos.reduce((s, i) => s + (i.impressao?.custoTotalCents ?? 0), 0),
-      miniaturas: [...faltam, ...feitos]
-        .flatMap((i) => (i.arquivo.miniatura ? [`/api/miniatura/${i.arquivo.miniatura}`] : []))
-        .slice(0, 5),
-    };
-  });
+/** A foto da peça pronta vale mais que a miniatura da placa. */
+function imagemDaImpressao(i: { foto: string | null; miniatura: string | null }) {
+  return i.foto ?? (i.miniatura ? `/api/miniatura/${i.miniatura}` : null);
 }
+
+/** Falha custa dinheiro, mas não risca nada da lista. */
+const deuCerto = (i: { status: string }) => i.status !== "falha";
+
+const FALTA_IMPRIMIR = { estado: { in: ["novo", "fila"] } };
+
+export async function getListas() {
+  const [listas, projetos] = await Promise.all([
+    prisma.lista.findMany({
+      orderBy: [{ arquivada: "asc" }, { criadoEm: "desc" }],
+      include: {
+        itens: {
+          where: FALTA_IMPRIMIR,
+          orderBy: { criadoEm: "asc" },
+          include: { arquivo: { select: { miniatura: true, tempoHoras: true } } },
+        },
+        impressoes: { select: IMPRESSAO_DA_LISTA, orderBy: { data: "desc" } },
+      },
+    }),
+    // Projeto aberto e sem venda é uma lista com outro nome: dá para trazer.
+    prisma.projeto.findMany({
+      where: {
+        status: "em_andamento",
+        vendaItens: { none: {} },
+        impressoes: { some: { listaId: null } },
+      },
+      orderBy: { criadoEm: "desc" },
+      select: { id: true, nome: true, _count: { select: { impressoes: true } } },
+    }),
+  ]);
+
+  return {
+    projetos: projetos.map((p) => ({
+      id: p.id,
+      nome: p.nome,
+      impressoes: p._count.impressoes,
+    })),
+    listas: listas.map((l) => {
+      const feitos = l.impressoes.filter(deuCerto);
+      return {
+        id: l.id,
+        nome: l.nome,
+        arquivada: l.arquivada,
+        total: l.itens.length + feitos.length,
+        feitos: feitos.length,
+        faltamHoras: l.itens.reduce((s, i) => s + i.arquivo.tempoHoras, 0),
+        gastoCents: l.impressoes.reduce((s, i) => s + i.custoTotalCents, 0),
+        imagens: [
+          ...l.itens.map((i) => ({ foto: null, miniatura: i.arquivo.miniatura })),
+          ...feitos,
+        ]
+          .flatMap((i) => imagemDaImpressao(i) ?? [])
+          .slice(0, 5),
+      };
+    }),
+  };
+}
+export type ResumoDaLista = Awaited<ReturnType<typeof getListas>>["listas"][number];
+
+/** Um quadradinho do seletor: tanto arquivo para imprimir quanto peça já pronta. */
+export type Escolhivel = {
+  id: string;
+  nome: string;
+  /** Modelo do catálogo, que é por onde o seletor agrupa. */
+  grupo: string | null;
+  imagem: string | null;
+  foto: boolean;
+  detalhe: string;
+  busca: string;
+};
 
 export async function getLista(id: string) {
   const lista = await prisma.lista.findUnique({
     where: { id },
     include: {
       itens: {
-        where: { estado: { not: "dispensado" } },
+        where: FALTA_IMPRIMIR,
         include: COM_ARQUIVO,
         orderBy: [{ criadoEm: "asc" }, { arquivo: { nome: "asc" } }],
+      },
+      impressoes: {
+        select: IMPRESSAO_DA_LISTA,
+        orderBy: [{ data: "desc" }, { criadoEm: "desc" }],
       },
     },
   });
   if (!lista) return null;
 
-  const [ctx, arquivos, modelos] = await Promise.all([
+  const [ctx, arquivos, impressoes, modelos] = await Promise.all([
     getContexto(),
     prisma.arquivo.findMany({
       where: { fatiado: true, antigo: false, sumiu: false },
       orderBy: { modificadoEm: "desc" },
-      include: { produto: { select: { nome: true } } },
+      include: {
+        produto: { select: { nome: true, categoria: true } },
+        _count: { select: { impressoes: { where: { status: { not: "falha" } } } } },
+      },
+    }),
+    prisma.impressao.findMany({
+      where: { status: { not: "falha" }, OR: [{ listaId: null }, { listaId: { not: id } }] },
+      orderBy: [{ data: "desc" }, { criadoEm: "desc" }],
+      select: {
+        ...IMPRESSAO_DA_LISTA,
+        observacoes: true,
+        lista: { select: { nome: true } },
+        projeto: { select: { nome: true } },
+        produto: { select: { nome: true, categoria: true } },
+        consumos: { select: { filamento: { select: { cor: true } } } },
+      },
     }),
     getModelosOpt(),
   ]);
 
-  const itens = lista.itens.map((t) => resumirTrabalho(t, ctx));
-  const faltam = itens.filter((i) => i.estado !== "feito");
+  const faltam = lista.itens.map((t) => resumirTrabalho(t, ctx));
   const { porRolo, semRolo } = filamentoNecessario(
     faltam.map((i) => ({ partes: i.arquivo.partes, escolhidos: i.arquivo.rolos })),
   );
@@ -458,20 +541,57 @@ export async function getLista(id: string) {
     contexto: { rolos: ctx.rolos, maquina: ctx.maquina } satisfies Contexto,
     modelos,
     faltam,
-    feitos: itens.filter((i) => i.estado === "feito"),
+    feitos: lista.impressoes.map((i) => ({
+      id: i.id,
+      nome: i.nome,
+      data: i.data,
+      falhou: !deuCerto(i),
+      custoCents: i.custoTotalCents,
+      imagem: imagemDaImpressao(i),
+      foto: i.foto !== null,
+    })),
     material: ctx.rolos
       .filter((r) => porRolo.has(r.id))
       .map((r) => ({ ...r, precisa: porRolo.get(r.id)! })),
     semRolo,
-    disponiveis: arquivos
+    impressas: impressoes.map((i): Escolhivel => {
+      const cores = [...new Set(i.consumos.map((c) => c.filamento.cor))];
+      return {
+        id: i.id,
+        nome: i.nome,
+        grupo: i.produto?.nome ?? null,
+        imagem: imagemDaImpressao(i),
+        foto: i.foto !== null,
+        detalhe: [formatDia(i.data), cores.join(" e "), i.lista && `em ${i.lista.nome}`]
+          .filter(Boolean)
+          .join(", "),
+        busca: [
+          i.nome,
+          i.produto?.nome,
+          i.produto?.categoria,
+          i.projeto?.nome,
+          i.lista?.nome,
+          i.observacoes,
+          ...cores,
+        ].join(" "),
+      };
+    }),
+    arquivos: arquivos
       .filter((a) => !jaEsta.has(a.id))
-      .map((a) => ({
+      .map((a): Escolhivel => ({
         id: a.id,
         nome: nomeLegivel(a.nome),
-        modelo: a.produto?.nome ?? null,
-        miniatura: a.miniatura ? `/api/miniatura/${a.miniatura}` : null,
-        tempoHoras: a.tempoHoras,
-        busca: `${a.nome} ${a.produto?.nome ?? ""}`,
+        grupo: a.produto?.nome ?? null,
+        imagem: a.miniatura ? `/api/miniatura/${a.miniatura}` : null,
+        foto: false,
+        detalhe: [
+          formatHoras(a.tempoHoras),
+          a._count.impressoes === 1 && "já impresso 1 vez",
+          a._count.impressoes > 1 && `já impresso ${a._count.impressoes} vezes`,
+        ]
+          .filter(Boolean)
+          .join(", "),
+        busca: `${a.nome} ${a.produto?.nome ?? ""} ${a.produto?.categoria ?? ""}`,
       })),
   };
 }

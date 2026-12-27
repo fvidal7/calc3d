@@ -134,6 +134,7 @@ export type FiltroImpressoes = FiltroComPeriodo & {
   q: string;
   status: string;
   impressora: string;
+  lista: string;
   projeto: string;
   material: string;
   ordem: Ordem;
@@ -145,6 +146,7 @@ export function lerFiltroImpressoes(params: ParamsBrutos): FiltroImpressoes {
     q: ler(params, "q"),
     status: ler(params, "status"),
     impressora: ler(params, "impressora"),
+    lista: ler(params, "lista"),
     projeto: ler(params, "projeto"),
     material: ler(params, "material"),
     ordem: umDe(
@@ -161,6 +163,7 @@ export function whereImpressoes(f: FiltroImpressoes): Prisma.ImpressaoWhereInput
   return {
     ...(f.status ? { status: f.status } : {}),
     ...(f.impressora ? { impressoraId: f.impressora } : {}),
+    ...(f.lista ? { listaId: f.lista === "sem" ? null : f.lista } : {}),
     // "avulsa" = registrada fora de qualquer projeto.
     ...(f.projeto ? { projetoId: f.projeto === "avulsa" ? null : f.projeto } : {}),
     ...(data ? { data } : {}),
@@ -175,6 +178,7 @@ export function whereImpressoes(f: FiltroImpressoes): Prisma.ImpressaoWhereInput
             { nome: { contains: f.q } },
             { observacoes: { contains: f.q } },
             { produto: { is: { nome: { contains: f.q } } } },
+            { lista: { is: { nome: { contains: f.q } } } },
             { consumos: { some: { filamento: { cor: { contains: f.q } } } } },
           ],
         }
@@ -203,6 +207,7 @@ export function queryImpressoes(f: FiltroImpressoes): string {
     q: f.q,
     status: f.status,
     impressora: f.impressora,
+    lista: f.lista,
     projeto: f.projeto,
     material: f.material,
     ordem: f.ordem === "data_desc" ? "" : f.ordem,

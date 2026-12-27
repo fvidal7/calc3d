@@ -19,6 +19,7 @@ export type DadosImpressao = {
   data: Date;
   impressoraId: string;
   projetoId: string | null;
+  listaId: string | null;
   tempoHoras: number;
   qtdPecas: number;
   status: string;

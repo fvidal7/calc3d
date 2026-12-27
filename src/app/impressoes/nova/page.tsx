@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ImpressaoForm } from "@/components/ImpressaoForm";
 import { Button, EmptyState, PageHeader } from "@/components/ui";
+import { getListasOpt } from "@/lib/catalogo";
 import { custoPorGrama } from "@/lib/custo";
 import { prisma } from "@/lib/db";
 import { getConfiguracao } from "@/lib/queries";
@@ -10,9 +11,9 @@ export const dynamic = "force-dynamic";
 export default async function NovaImpressaoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ projeto?: string; repetir?: string }>;
+  searchParams: Promise<{ projeto?: string; lista?: string; repetir?: string }>;
 }) {
-  const { projeto, repetir } = await searchParams;
+  const { projeto: projetoId, lista, repetir } = await searchParams;
   const original = repetir
     ? await prisma.impressao.findUnique({
         where: { id: repetir },
@@ -20,7 +21,7 @@ export default async function NovaImpressaoPage({
       })
     : null;
 
-  const [impressoras, filamentos, projetos, config] = await Promise.all([
+  const [impressoras, filamentos, projeto, listas, config] = await Promise.all([
     prisma.impressora.findMany({
       where: { ativa: true },
       orderBy: { nome: "asc" },
@@ -29,14 +30,13 @@ export default async function NovaImpressaoPage({
       where: { status: "ativo" },
       orderBy: [{ marca: "asc" }, { material: "asc" }],
     }),
-    prisma.projeto.findMany({
-      // Só os abertos, mais o que veio na URL — que pode já estar concluído.
-      where: {
-        OR: [{ status: "em_andamento" }, ...(projeto ? [{ id: projeto }] : [])],
-      },
-      orderBy: { criadoEm: "desc" },
-      select: { id: true, nome: true },
-    }),
+    projetoId
+      ? prisma.projeto.findUnique({
+          where: { id: projetoId },
+          select: { id: true, nome: true },
+        })
+      : null,
+    getListasOpt(lista),
     getConfiguracao(),
   ]);
 
@@ -47,7 +47,7 @@ export default async function NovaImpressaoPage({
   if (faltando.length > 0) {
     return (
       <>
-        <PageHeader titulo="Nova impressão" />
+        <PageHeader titulo="Registrar à mão" />
         <EmptyState
           titulo={`Falta cadastrar ${faltando.join(" e ")}`}
           descricao="Sem isso não há como calcular o custo: a impressora define o consumo de energia e o rolo define o custo por grama."
@@ -85,8 +85,9 @@ export default async function NovaImpressaoPage({
       <ImpressaoForm
         custoKwh={config.custoKwh}
         usarDepreciacao={config.usarDepreciacao}
-        projetos={projetos}
-        projetoInicial={projeto}
+        listas={listas}
+        listaInicial={lista}
+        projeto={projeto}
         inicial={
           original
             ? {

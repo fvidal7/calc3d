@@ -46,6 +46,7 @@ async function impressoes(params: URLSearchParams): Promise<string> {
     orderBy: ordemImpressoes(f),
     include: {
       impressora: { select: { nome: true } },
+      lista: { select: { nome: true } },
       projeto: { select: { nome: true } },
       consumos: {
         include: { filamento: { select: { marca: true, material: true, cor: true } } },
@@ -59,6 +60,7 @@ async function impressoes(params: URLSearchParams): Promise<string> {
   return paraCSV(linhas, [
     { titulo: "Data", valor: (i) => csvData(i.data) },
     { titulo: "Impressão", valor: (i) => i.nome },
+    { titulo: "Lista", valor: (i) => i.lista?.nome ?? "" },
     { titulo: "Projeto", valor: (i) => i.projeto?.nome ?? "" },
     { titulo: "Impressora", valor: (i) => i.impressora.nome },
     { titulo: "Resultado", valor: (i) => i.status },

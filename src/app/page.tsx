@@ -70,7 +70,13 @@ export default async function InicioPage() {
 
       <div className="space-y-3">
         {d.recentes.map((t) => (
-          <CartaoConfirmar key={t.id} item={t} contexto={d.contexto} modelos={d.modelos} />
+          <CartaoConfirmar
+            key={t.id}
+            item={t}
+            contexto={d.contexto}
+            modelos={d.modelos}
+            listas={d.listas}
+          />
         ))}
       </div>
 
@@ -92,7 +98,13 @@ export default async function InicioPage() {
       ) : (
         <div className="space-y-3">
           {d.fila.map((t) => (
-            <CartaoConfirmar key={t.id} item={t} contexto={d.contexto} modelos={d.modelos} />
+            <CartaoConfirmar
+              key={t.id}
+              item={t}
+              contexto={d.contexto}
+              modelos={d.modelos}
+              listas={d.listas}
+            />
           ))}
         </div>
       )}

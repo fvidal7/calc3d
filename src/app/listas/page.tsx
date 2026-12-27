@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { projetoParaLista } from "@/actions/listas";
+import { AcaoBotao } from "@/components/AcaoBotao";
 import { NovaLista } from "@/components/NovaLista";
 import { Placa } from "@/components/Placa";
-import { getListas } from "@/lib/catalogo";
+import { getListas, type ResumoDaLista } from "@/lib/catalogo";
 import { formatBRL, formatHoras } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
 export default async function ListasPage() {
-  const listas = await getListas();
+  const { listas, projetos } = await getListas();
   const abertas = listas.filter((l) => !l.arquivada);
   const arquivadas = listas.filter((l) => l.arquivada);
 
@@ -35,6 +37,33 @@ export default async function ListasPage() {
         </ul>
       )}
 
+      {projetos.length > 0 && (
+        <section className="mt-10">
+          <h2 className="text-base font-semibold text-zinc-100">Projetos antigos abertos</h2>
+          <p className="mt-1 max-w-prose text-sm text-zinc-400">
+            Viram lista com as impressões que já têm. O projeto continua em Vendas.
+          </p>
+          <ul className="mt-3 divide-y divide-zinc-800">
+            {projetos.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-3 py-2.5 text-sm">
+                <Link
+                  href={`/projetos/${p.id}`}
+                  className="flex-1 text-zinc-200 hover:text-orange-400"
+                >
+                  {p.nome}
+                  <span className="ml-3 text-xs text-zinc-400 tabular-nums">
+                    {p.impressoes === 1 ? "1 impressão" : `${p.impressoes} impressões`}
+                  </span>
+                </Link>
+                <AcaoBotao acao={projetoParaLista.bind(null, p.id)} variant="secondary">
+                  Virar lista
+                </AcaoBotao>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {arquivadas.length > 0 && (
         <details className="mt-8">
           <summary className="cursor-pointer text-sm text-zinc-400 hover:text-zinc-100">
@@ -51,7 +80,7 @@ export default async function ListasPage() {
   );
 }
 
-function Resumo({ lista: l }: { lista: Awaited<ReturnType<typeof getListas>>[number] }) {
+function Resumo({ lista: l }: { lista: ResumoDaLista }) {
   const pct = l.total > 0 ? (l.feitos / l.total) * 100 : 0;
   return (
     <li>
@@ -71,8 +100,9 @@ function Resumo({ lista: l }: { lista: Awaited<ReturnType<typeof getListas>>[num
             </span>
           </span>
           <span className="flex shrink-0 -space-x-3">
-            {l.miniaturas.map((m) => (
-              <Placa key={m} src={m} className="size-11 ring-2 ring-zinc-900" />
+            {/* A mesma placa impressa duas vezes repete a imagem. */}
+            {l.imagens.map((src, i) => (
+              <Placa key={i} src={src} className="size-11 ring-2 ring-zinc-900" />
             ))}
           </span>
         </span>

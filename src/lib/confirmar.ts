@@ -72,6 +72,7 @@ export async function confirmarTrabalho(tx: Tx, id: string, r: Resposta) {
       data: dataDaImpressao(trabalho.estado, arquivo.modificadoEm),
       impressoraId: await impressoraPadrao(tx),
       projetoId: null,
+      listaId: trabalho.listaId,
       tempoHoras: arquivo.tempoHoras * fracao,
       qtdPecas: 1,
       status: r.resultado,

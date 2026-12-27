@@ -3,11 +3,13 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { dispensar, porNaFila, responder, type RespostaDaFila } from "@/actions/fila";
-import type { Contexto, ItemDaFila, ModeloOpt } from "@/lib/catalogo";
+import { listaDoTrabalho } from "@/actions/listas";
+import type { Contexto, ItemDaFila, ListaOpt, ModeloOpt } from "@/lib/catalogo";
 import { custoPrevisto } from "@/lib/fila";
 import { formatBRL, formatDia, formatHoras, formatNumero } from "@/lib/money";
 import { gastoAte } from "@/lib/tresmf";
 import { useAviso } from "./Aviso";
+import { EscolherLista } from "./EscolherLista";
 import { LigarModelo } from "./LigarModelo";
 import { Placa } from "./Placa";
 import { EscolhaDeRolos } from "./Rolos";
@@ -24,10 +26,13 @@ export function CartaoConfirmar({
   item,
   contexto,
   modelos,
+  listas,
 }: {
   item: ItemDaFila;
   contexto: Contexto;
   modelos: ModeloOpt[];
+  /** Fora da tela de uma lista, para dizer a qual ela pertence. */
+  listas?: ListaOpt[];
 }) {
   const { arquivo } = item;
   const naFila = item.estado === "fila";
@@ -112,6 +117,14 @@ export function CartaoConfirmar({
             <Link href={`/listas/${item.lista.id}`} className="hover:text-orange-400">
               Lista: {item.lista.nome}
             </Link>
+          )}
+          {listas && !item.lista && (
+            <EscolherLista
+              acao={listaDoTrabalho.bind(null, item.id)}
+              listas={listas}
+              rotulo="Lista"
+              pequeno
+            />
           )}
           {item.impressao?.status === "falha" && (
             <span className="text-red-300">última tentativa falhou</span>

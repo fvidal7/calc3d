@@ -14,12 +14,14 @@ import { Field, Input, Select } from "./ui";
 export function FiltrosImpressoes({
   filtro,
   impressoras,
+  listas,
   projetos,
   materiais,
   exportHref,
 }: {
   filtro: FiltroImpressoes;
   impressoras: { id: string; nome: string }[];
+  listas: { id: string; nome: string }[];
   projetos: { id: string; nome: string }[];
   materiais: string[];
   exportHref: string;
@@ -39,6 +41,7 @@ export function FiltrosImpressoes({
     filtro.q ||
       filtro.status ||
       filtro.impressora ||
+      filtro.lista ||
       filtro.projeto ||
       filtro.material ||
       filtro.periodo !== "tudo" ||
@@ -92,6 +95,18 @@ export function FiltrosImpressoes({
           <option value="sucesso">Sucesso</option>
           <option value="parcial">Parcial</option>
           <option value="falha">Falha</option>
+        </Select>
+      </Field>
+
+      <Field label="Lista">
+        <Select name="lista" defaultValue={filtro.lista}>
+          <option value="">Todas</option>
+          <option value="sem">Sem lista</option>
+          {listas.map((l) => (
+            <option key={l.id} value={l.id}>
+              {l.nome}
+            </option>
+          ))}
         </Select>
       </Field>
 

@@ -31,6 +31,7 @@ process.env.DATABASE_URL = `file:${banco.replaceAll("\\", "/")}`;
 const { prisma } = await import("../src/lib/db.ts");
 const { sincronizarPasta } = await import("../src/lib/pasta.ts");
 const { confirmarTrabalho, enfileirar } = await import("../src/lib/confirmar.ts");
+const { getLista, getListas } = await import("../src/lib/catalogo.ts");
 const { corrigirImpressao, desfazerImpressao } = await import("../src/lib/registro.ts");
 
 let falhas = 0;
@@ -177,6 +178,33 @@ try {
   await tx((x) => enfileirar(x, pote.id, lista.id));
   const itens = await prisma.trabalho.findMany({ where: { arquivoId: pote.id } });
   ok("fila e lista usam o mesmo item", itens.map((i) => [i.estado, i.listaId === lista.id]), [["fila", true]]);
+
+  /* ---------------- impressão na lista ---------------- */
+  const resumo = async () => {
+    const l = await getLista(lista.id);
+    const r = (await getListas()).listas.find((x) => x.id === lista.id);
+    return [l.faltam.length, l.feitos.length, `${r.feitos} de ${r.total}`];
+  };
+  ok("lista começa com o que falta", await resumo(), [1, 0, "0 de 1"]);
+  ok("o que já falta não é oferecido de novo", (await getLista(lista.id)).arquivos.some((a) => a.id === pote.id), false);
+  const q = itens[0].id;
+  const l1 = await tx((x) => confirmarTrabalho(x, q, { resultado: "falha", rolos: ["bege"], fracao: 0.5, refazer: true }));
+  ok("falha conta no custo e não risca o item", [await resumo(), l1.impressao.listaId === lista.id], [[1, 1, "0 de 1"], true]);
+  const l2 = await tx((x) => confirmarTrabalho(x, q, { resultado: "sucesso", rolos: ["bege"] }));
+  ok("deu certo: risca", await resumo(), [0, 2, "1 de 1"]);
+  await tx((x) => desfazerImpressao(x, l2.impressao.id));
+  ok("desfazer: volta a faltar", await resumo(), [1, 1, "0 de 1"]);
+
+  const solta = c2.impressao.id;
+  ok("impressão antiga aparece para escolher", (await getLista(lista.id)).impressas.some((i) => i.id === solta), true);
+  await prisma.impressao.update({ where: { id: solta }, data: { listaId: lista.id } });
+  ok("entra como feita, sem ir para a fila", await resumo(), [1, 2, "1 de 2"]);
+  ok("e sai das opções", (await getLista(lista.id)).impressas.some((i) => i.id === solta), false);
+  await tx((x) => corrigirImpressao(x, solta, { ...base, listaId: null, consumos: [{ filamentoId: "bege", gramas: 50 }] }));
+  ok("a edição também tira da lista", await resumo(), [1, 1, "0 de 1"]);
+  const antes = await prisma.impressao.count();
+  await prisma.lista.delete({ where: { id: lista.id } });
+  ok("excluir a lista não apaga impressão", [await prisma.impressao.count(), await prisma.impressao.count({ where: { listaId: { not: null } } })], [antes, 0]);
 } finally {
   await prisma.$disconnect();
   rmSync(temp, { recursive: true, force: true });

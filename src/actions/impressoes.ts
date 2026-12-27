@@ -48,6 +48,7 @@ function lerFormulario(formData: FormData): DadosImpressao | { erro: string } {
     impressoraId,
     // Vazio = impressão avulsa, fora de qualquer projeto.
     projetoId: String(formData.get("projetoId") ?? "") || null,
+    listaId: String(formData.get("listaId") ?? "") || null,
     tempoHoras,
     qtdPecas: Math.max(1, Math.floor(parseDecimal(formData.get("qtdPecas")) || 1)),
     status: (STATUS_IMPRESSAO as readonly string[]).includes(status)

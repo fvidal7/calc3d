@@ -59,8 +59,13 @@ pelo nome. O que o nome não resolve aparece no topo para ligar uma vez, e a
 ligação vale para os próximos da mesma leva. A ficha do modelo junta arquivos,
 custo, histórico e os botões de pôr na fila e abrir no Bambu Studio.
 
-**Listas** juntam o que imprimir para um fim ("Presentes de Natal"): mostram o
-que falta, quanto tempo leva e se o rolo de cada cor dá conta.
+**Listas** juntam impressões para um fim ("Presentes de Natal"): o que já saiu
+entra como feito, e o que falta mostra quanto tempo leva e se o rolo de cada cor
+dá conta. **Adicionar à lista** abre tudo o que existe, por modelo, para marcar
+várias coisas de uma vez. Também dá para pôr numa lista pelo Histórico (marcando
+as linhas), pela ficha do modelo, pelo cartão do Início e na edição da impressão.
+Projeto antigo aberto e sem venda pode virar lista com um clique; o projeto
+continua em Vendas.
 
 **Histórico** tem tudo o que saiu, com busca que filtra enquanto se digita. Dá
 para corrigir um registro (os preços do dia continuam valendo) e repetir.

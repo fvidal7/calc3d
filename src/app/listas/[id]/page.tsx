@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { arquivarLista, excluirLista } from "@/actions/listas";
+import { arquivarLista, excluirLista, porNaLista } from "@/actions/listas";
 import { AcaoBotao } from "@/components/AcaoBotao";
+import { AdicionarNaLista } from "@/components/AdicionarNaLista";
 import { AtualizarSozinho } from "@/components/AtualizarSozinho";
-import { BuscarParaLista } from "@/components/BuscarParaLista";
 import { CartaoConfirmar } from "@/components/CartaoConfirmar";
 import { ListaEditor } from "@/components/ListaEditor";
 import { Placa } from "@/components/Placa";
@@ -26,9 +26,10 @@ export default async function ListaPage({
   const l = await getLista(id);
   if (!l) notFound();
 
-  const total = l.faltam.length + l.feitos.length;
+  const prontos = l.feitos.filter((i) => !i.falhou).length;
+  const total = l.faltam.length + prontos;
   const horas = l.faltam.reduce((s, i) => s + i.arquivo.tempoHoras, 0);
-  const gastoCents = l.feitos.reduce((s, i) => s + (i.impressao?.custoTotalCents ?? 0), 0);
+  const gastoCents = l.feitos.reduce((s, i) => s + i.custoCents, 0);
 
   return (
     <>
@@ -36,13 +37,23 @@ export default async function ListaPage({
       <Link href="/listas" className="text-sm text-zinc-400 hover:text-zinc-100">
         ← Listas
       </Link>
-      <h1 className="mt-3 text-2xl font-semibold text-zinc-50">{l.nome}</h1>
-      {l.nota && <p className="mt-1 max-w-prose text-sm text-zinc-300">{l.nota}</p>}
-      <p className="mt-1 text-sm text-zinc-400 tabular-nums">
-        {total === 0
-          ? "Vazia. Procure abaixo o que vai imprimir."
-          : `${l.feitos.length} de ${total} impressos${gastoCents > 0 ? `, ${formatBRL(gastoCents)}` : ""}${l.faltam.length > 0 ? `. Faltam ${formatHoras(horas)}.` : "."}`}
-      </p>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-50">{l.nome}</h1>
+          {l.nota && <p className="mt-1 max-w-prose text-sm text-zinc-300">{l.nota}</p>}
+          <p className="mt-1 text-sm text-zinc-400 tabular-nums">
+            {total === 0
+              ? "Vazia. Junte aqui o que já imprimiu e o que falta imprimir."
+              : `${prontos} de ${total} impressos${gastoCents > 0 ? `, ${formatBRL(gastoCents)}` : ""}${l.faltam.length > 0 ? `. Faltam ${formatHoras(horas)}.` : "."}`}
+          </p>
+        </div>
+        <AdicionarNaLista
+          listaId={l.id}
+          impressas={l.impressas}
+          arquivos={l.arquivos}
+          destaque={total === 0}
+        />
+      </div>
 
       {(l.material.length > 0 || l.semRolo > 0) && (
         <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
@@ -85,9 +96,6 @@ export default async function ListaPage({
         </>
       )}
 
-      <h2 className={H2}>Pôr na lista</h2>
-      <BuscarParaLista listaId={l.id} disponiveis={l.disponiveis} />
-
       {l.feitos.length > 0 && (
         <>
           <h2 className={H2}>Impressos</h2>
@@ -95,26 +103,29 @@ export default async function ListaPage({
             {l.feitos.map((i) => (
               <li
                 key={i.id}
-                className="grid grid-cols-[48px_1fr] items-center gap-3 rounded-lg bg-zinc-900/50 p-2"
+                className="grid grid-cols-[48px_1fr_auto] items-center gap-3 rounded-lg bg-zinc-900/50 p-2"
               >
-                <Placa src={i.arquivo.miniatura} />
+                <Placa src={i.imagem} cobrir={i.foto} />
                 <div className="min-w-0 text-sm">
-                  {i.impressao ? (
-                    <Link
-                      href={`/impressoes/${i.impressao.id}`}
-                      className="block truncate text-zinc-200 hover:text-orange-400"
-                    >
-                      {i.arquivo.nome}
-                    </Link>
-                  ) : (
-                    <span className="block truncate text-zinc-200">{i.arquivo.nome}</span>
-                  )}
-                  <span className="text-xs text-emerald-400 tabular-nums">
-                    {i.impressao
-                      ? `${formatDia(i.impressao.data)}, ${formatBRL(i.impressao.custoTotalCents)}`
-                      : "impresso"}
+                  <Link
+                    href={`/impressoes/${i.id}`}
+                    className="line-clamp-2 text-zinc-200 hover:text-orange-400"
+                  >
+                    {i.nome}
+                  </Link>
+                  <span
+                    className={`text-xs tabular-nums ${i.falhou ? "text-red-300" : "text-emerald-400"}`}
+                  >
+                    {i.falhou && "falhou, "}
+                    {formatDia(i.data)}, {formatBRL(i.custoCents)}
                   </span>
                 </div>
+                <AcaoBotao
+                  acao={porNaLista.bind(null, [i.id], null)}
+                  aviso={`${i.nome} saiu da lista e continua no histórico.`}
+                >
+                  Tirar
+                </AcaoBotao>
               </li>
             ))}
           </ul>

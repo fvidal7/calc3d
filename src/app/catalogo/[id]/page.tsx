@@ -2,8 +2,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { abrirNoBambu, alternarModelo } from "@/actions/catalogo";
 import { porNaFila } from "@/actions/fila";
+import { porNaLista } from "@/actions/listas";
 import { AcaoBotao } from "@/components/AcaoBotao";
-import { AdicionarALista } from "@/components/AdicionarALista";
+import { EscolherLista } from "@/components/EscolherLista";
 import { FotoBotao } from "@/components/FotoUpload";
 import { GaleriaDeCapas } from "@/components/GaleriaDeCapas";
 import { LigarModelo } from "@/components/LigarModelo";
@@ -42,6 +43,7 @@ export default async function ModeloPage({
   const prontos = atuais.filter((a) => a.fatiado);
   const foraDaFila = prontos.filter((a) => !a.naFila);
   const certas = m.impressoes.filter((i) => i.status !== "falha");
+  const semLista = certas.filter((i) => !i.listaId).map((i) => i.id);
   const gastoCents = m.impressoes.reduce((s, i) => s + i.custoTotalCents, 0);
 
   return (
@@ -90,7 +92,11 @@ export default async function ModeloPage({
               </AcaoBotao>
             )}
             {prontos.length > 0 && (
-              <AdicionarALista arquivoIds={prontos.map((a) => a.id)} listas={m.listas} />
+              <EscolherLista
+                acao={porNaFila.bind(null, prontos.map((a) => a.id))}
+                listas={m.listas}
+                rotulo="Imprimir para uma lista"
+              />
             )}
             <Link href={`/produtos/${m.id}`}>
               <Button variant="ghost">
@@ -128,7 +134,21 @@ export default async function ModeloPage({
             </details>
           )}
 
-          <h2 className={H2}>Histórico</h2>
+          <div className="mt-10 mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-zinc-100">Histórico</h2>
+            {semLista.length > 0 && (
+              <EscolherLista
+                acao={porNaLista.bind(null, semLista)}
+                listas={m.listas}
+                rotulo={
+                  semLista.length === 1
+                    ? "Pôr a impressa numa lista"
+                    : `Pôr as ${semLista.length} impressas numa lista`
+                }
+                pequeno
+              />
+            )}
+          </div>
           {m.impressoes.length === 0 ? (
             <p className="text-sm text-zinc-400">Nunca impresso.</p>
           ) : (
