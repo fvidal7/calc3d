@@ -32,11 +32,14 @@ export default async function ModeloPage({
   const m = await getModelo(id);
   if (!m) notFound();
 
-  const modelos = await prisma.produto.findMany({
-    where: { ativo: true, id: { not: id } },
-    orderBy: { nome: "asc" },
-    select: { id: true, nome: true },
-  });
+  const [modelos, variacoes] = await Promise.all([
+    prisma.produto.findMany({
+      where: { ativo: true, id: { not: id } },
+      orderBy: { nome: "asc" },
+      select: { id: true, nome: true },
+    }),
+    prisma.variacao.count({ where: { produtoId: id } }),
+  ]);
 
   const atuais = m.arquivos.filter((a) => !a.antigo && !a.sumiu);
   const guardados = m.arquivos.filter((a) => a.antigo || a.sumiu);
@@ -98,6 +101,13 @@ export default async function ModeloPage({
                 rotulo="Imprimir para uma lista"
               />
             )}
+            {m.fonte && (
+              <Link href={`/catalogo/${m.id}/variacao`}>
+                <Button variant={prontos.length > 0 ? "secondary" : "primary"}>
+                  Criar variação
+                </Button>
+              </Link>
+            )}
             <Link href={`/produtos/${m.id}`}>
               <Button variant="ghost">
                 {m.precoTabelaCents
@@ -132,6 +142,15 @@ export default async function ModeloPage({
                 ))}
               </ul>
             </details>
+          )}
+
+          {variacoes > 0 && (
+            <Link
+              href={`/catalogo/${m.id}/variacao#variacoes`}
+              className="mt-3 inline-block text-sm text-orange-400 hover:text-orange-300"
+            >
+              {variacoes === 1 ? "Ver a variação gerada" : `Ver as ${variacoes} variações geradas`}
+            </Link>
           )}
 
           <div className="mt-10 mb-2 flex flex-wrap items-center justify-between gap-2">

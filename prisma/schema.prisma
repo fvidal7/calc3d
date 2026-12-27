@@ -166,8 +166,42 @@ model Produto {
   vendaItens VendaItem[]
   arquivos   Arquivo[]
   impressoes Impressao[]
+  variacoes  Variacao[]
 
   @@index([ativo])
+}
+
+/// O mesmo .scad com outro nome ou outra medida, gerado pelo OpenSCAD.
+///
+/// Não é modelo novo no catálogo: "tubo com o nome da Ana" continua sendo o tubo,
+/// e o que foi impresso dele soma no mesmo histórico.
+model Variacao {
+  id        String  @id @default(cuid())
+  produtoId String
+  produto   Produto @relation(fields: [produtoId], references: [id], onDelete: Cascade)
+
+  nome    String
+  /// Qual parte do modelo ("tampa"). Null quando o .scad tem uma só.
+  peca    String?
+  /// "variacoes/<fonte>/<nome>.stl", dentro do Calc3D.
+  arquivo String  @unique
+  /// JSON só do que difere do .scad: se o modelo melhorar, a variação refeita
+  /// herda a melhora em vez de congelar as medidas antigas.
+  valores String
+
+  /// gerando | pronta | erro
+  estado String  @default("gerando")
+  erro   String?
+
+  larguraMm      Float?
+  profundidadeMm Float?
+  alturaMm       Float?
+  /// Quanto o OpenSCAD levou.
+  segundos       Int?
+
+  criadoEm DateTime @default(now())
+
+  @@index([produtoId])
 }
 
 /// Agrupa impressões e peças compradas em um objeto final.

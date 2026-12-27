@@ -10,20 +10,20 @@ const INTERVALO_MS = 20_000;
  * para a janela e, enquanto está à vista, a cada vinte segundos. Escondida, não
  * pergunta nada.
  */
-export function AtualizarSozinho() {
+export function AtualizarSozinho({ intervaloMs = INTERVALO_MS }: { intervaloMs?: number }) {
   const router = useRouter();
 
   useEffect(() => {
     const atualizar = () => {
       if (document.visibilityState === "visible") router.refresh();
     };
-    const t = setInterval(atualizar, INTERVALO_MS);
+    const t = setInterval(atualizar, intervaloMs);
     window.addEventListener("focus", atualizar);
     return () => {
       clearInterval(t);
       window.removeEventListener("focus", atualizar);
     };
-  }, [router]);
+  }, [router, intervaloMs]);
 
   return null;
 }

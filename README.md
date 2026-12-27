@@ -59,6 +59,15 @@ pelo nome. O que o nome não resolve aparece no topo para ligar uma vez, e a
 ligação vale para os próximos da mesma leva. A ficha do modelo junta arquivos,
 custo, histórico e os botões de pôr na fila e abrir no Bambu Studio.
 
+**Criar variação**, na ficha de um modelo próprio, faz o mesmo `.scad` com outro
+texto ou outra medida. O formulário sai dos parâmetros do arquivo (os que o
+Customizer do OpenSCAD lê) e a prévia muda enquanto se digita. **Gerar e abrir no
+Bambu** faz o STL em segundo plano, de meio minuto a alguns minutos conforme a
+peça, e abre o Bambu Studio no fim. Tudo fica em `variacoes/<modelo>/`, dentro do
+Calc3D: o 3MF fatiado salvo ali aparece no Início já ligado ao modelo. Precisa do
+OpenSCAD instalado; outro lugar que não Arquivos de Programas vai na variável de
+ambiente `OPENSCAD`. A pasta `variacoes/` não entra no backup do banco.
+
 **Listas** juntam impressões para um fim ("Presentes de Natal"): o que já saiu
 entra como feito, e o que falta mostra quanto tempo leva e se o rolo de cada cor
 dá conta. **Adicionar à lista** abre tudo o que existe, por modelo, para marcar

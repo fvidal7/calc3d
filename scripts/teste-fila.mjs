@@ -27,9 +27,14 @@ for (const m of readdirSync(migracoes).filter((n) => /^\d/.test(n)).sort()) {
 }
 sqlite.close();
 process.env.DATABASE_URL = `file:${banco.replaceAll("\\", "/")}`;
+// Fora da pasta dos modelos, como no uso: a das variações é do Calc3D.
+const variacoes = path.join(temp, "variacoes");
+process.env.CALC3D_VARIACOES = variacoes;
 
 const { prisma } = await import("../src/lib/db.ts");
-const { sincronizarPasta } = await import("../src/lib/pasta.ts");
+const { dentroDaPasta, sincronizarPasta } = await import("../src/lib/pasta.ts");
+const { criarVariacao, getVariacoes } = await import("../src/lib/variacoes.ts");
+const { acharOpenScad } = await import("../src/lib/openscad.ts");
 const { confirmarTrabalho, enfileirar } = await import("../src/lib/confirmar.ts");
 const { getLista, getListas } = await import("../src/lib/catalogo.ts");
 const { corrigirImpressao, desfazerImpressao } = await import("../src/lib/registro.ts");
@@ -205,6 +210,46 @@ try {
   const antes = await prisma.impressao.count();
   await prisma.lista.delete({ where: { id: lista.id } });
   ok("excluir a lista não apaga impressão", [await prisma.impressao.count(), await prisma.impressao.count({ where: { listaId: { not: null } } })], [antes, 0]);
+
+  /* ---------------- variações ---------------- */
+  writeFileSync(path.join(pasta, "src", "chaveiro_nome.scad"), '// Chaveiro com nome\nnome = "x";\nparte = "peca"; // [peca, aro]\ncube([10, 20, len(nome)]);\n');
+  await ler();
+  const chaveiro = await prisma.produto.findUnique({ where: { fonte: "chaveiro_nome" } });
+  mkdirSync(path.join(variacoes, "chaveiro_nome"), { recursive: true });
+  renameSync(
+    (fatiar("tmp.3mf", { md5: "variacao" }), path.join(pasta, "stl", "tmp.3mf")),
+    path.join(variacoes, "chaveiro_nome", "qualquer nome.3mf"),
+  );
+  await ler();
+  const daVariacao = await arquivo("qualquer nome.3mf");
+  ok("3MF salvo na pasta das variações entra ligado ao modelo",
+    [daVariacao.caminho, daVariacao.produtoId === chaveiro.id, daVariacao.trabalhos.map((t) => t.estado)],
+    ["variacoes/chaveiro_nome/qualquer nome.3mf", true, ["novo"]]);
+  ok("cada caminho na sua pasta", [
+    path.relative(temp, await dentroDaPasta("variacoes/a/b.stl")),
+    path.relative(temp, await dentroDaPasta("stl/b.3mf")),
+    await dentroDaPasta("variacoes/../../fora.stl"),
+    await dentroDaPasta("../fora.stl"),
+  ], [path.join("variacoes", "a", "b.stl"), path.join("modelos", "stl", "b.3mf"), null, null]);
+
+  const antesDaPasta = readdirSync(pasta, { recursive: true }).length;
+  ok("valor inválido não gera nada", ["erro" in (await criarVariacao(chaveiro.id, { nome: 3 }, "", false)), await prisma.variacao.count()], [true, 0]);
+  if (await acharOpenScad()) {
+    for (let i = 0; i < 2; i++) await criarVariacao(chaveiro.id, { nome: "Zoé" }, "", false);
+    let vs;
+    for (let i = 0; i < 100; i++) {
+      vs = await getVariacoes(chaveiro.id);
+      if (vs.every((v) => v.estado === "pronta" || v.estado === "erro")) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    ok("gera, mede e não grava por cima", vs.map((v) => [v.arquivo, v.estado, v.nome, v.peca, v.medidas]).sort(), [
+      ["variacoes/chaveiro_nome/chaveiro_nome_zoe_peca.stl", "pronta", "Zoé", "peca", { x: 10, y: 20, z: 3 }],
+      ["variacoes/chaveiro_nome/chaveiro_nome_zoe_peca_2.stl", "pronta", "Zoé", "peca", { x: 10, y: 20, z: 3 }],
+    ]);
+  }
+  ok("nada gravado na pasta dos modelos", readdirSync(pasta, { recursive: true }).length, antesDaPasta);
+  const orfa = await prisma.variacao.create({ data: { produtoId: chaveiro.id, nome: "o", arquivo: "variacoes/x/o.stl", valores: "{}" } });
+  ok("interrompida não fica gerando para sempre", (await getVariacoes(chaveiro.id)).find((v) => v.id === orfa.id).estado, "erro");
 } finally {
   await prisma.$disconnect();
   rmSync(temp, { recursive: true, force: true });

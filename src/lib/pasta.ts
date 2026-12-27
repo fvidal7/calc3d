@@ -4,6 +4,9 @@
  * O Calc3D só LÊ. Nada aqui grava, move ou apaga arquivo de lá: quem manda na
  * pasta é a pessoa e o gerador de modelos, e o banco acompanha.
  *
+ * Junto com ela é lida a pasta das variações, que é do Calc3D: os STL gerados aqui
+ * e os 3MF fatiados a partir deles (ver lib/variacoes.ts).
+ *
  * A leitura roda ao abrir as telas. Fica barata porque só abre o 3MF que mudou de
  * tamanho ou data desde a última vez; os outros custam um `stat` cada.
  */
@@ -77,12 +80,32 @@ export function imagensDaPasta(): Imagem[] {
   return estado.imagens;
 }
 
+/** Começo dos caminhos guardados no banco que são da pasta das variações. */
+export const VARIACOES = "variacoes";
+
+/** Não é a pasta dos modelos: naquela o Calc3D não grava. */
+function pastaDasVariacoes(): string {
+  return (
+    process.env.CALC3D_VARIACOES ??
+    path.join(/* turbopackIgnore: true */ process.cwd(), VARIACOES)
+  );
+}
+
+function noDiscoDe(pasta: string, caminho: string): string {
+  const daVariacao = caminho.startsWith(`${VARIACOES}/`);
+  return path.resolve(
+    /* turbopackIgnore: true */ daVariacao ? pastaDasVariacoes() : pasta,
+    daVariacao ? caminho.slice(VARIACOES.length + 1) : caminho,
+  );
+}
+
 /** Caminho no disco de um arquivo conhecido, sem deixar escapar da pasta. */
 export async function dentroDaPasta(relativo: string): Promise<string | null> {
   const pasta = await caminhoDaPasta();
   if (!pasta) return null;
-  const alvo = path.resolve(/* turbopackIgnore: true */ pasta, relativo);
-  return alvo.startsWith(path.resolve(pasta) + path.sep) ? alvo : null;
+  const alvo = noDiscoDe(pasta, relativo);
+  const raiz = relativo.startsWith(`${VARIACOES}/`) ? pastaDasVariacoes() : pasta;
+  return alvo.startsWith(path.resolve(raiz) + path.sep) ? alvo : null;
 }
 
 export function sincronizarPasta(forcar = false): Promise<ResultadoLeitura> {
@@ -105,8 +128,7 @@ export function sincronizarPasta(forcar = false): Promise<ResultadoLeitura> {
 type NoDisco = { caminho: string; tamanho: number; mtime: number };
 type Lido = NoDisco & { leitura: LeituraTresMf; hash: string };
 
-async function listarTresMf(pasta: string): Promise<NoDisco[]> {
-  const base = path.join(pasta, "stl");
+async function listarTresMf(base: string, prefixo: string): Promise<NoDisco[]> {
   const nomes = await readdir(base, { recursive: true }).catch(IGNORAR);
   const achados = await Promise.all(
     nomes
@@ -115,7 +137,7 @@ async function listarTresMf(pasta: string): Promise<NoDisco[]> {
         const s = await stat(path.join(base, n)).catch(() => null);
         return s?.isFile()
           ? {
-              caminho: `stl/${n.split(path.sep).join("/")}`,
+              caminho: `${prefixo}/${n.split(path.sep).join("/")}`,
               tamanho: s.size,
               mtime: Math.trunc(s.mtimeMs),
             }
@@ -146,12 +168,15 @@ async function ler(): Promise<ResultadoLeitura> {
   // sumiram": sai sem tocar em nada.
   if (!pasta) return { pasta: null, novos: 0, alterados: 0, ilegiveis: [] };
 
-  const [fontesBrutas, imagens, noDisco, registros] = await Promise.all([
+  const [fontesBrutas, imagens, dosModelos, dasVariacoes, registros] = await Promise.all([
     readdir(path.join(pasta, "src")).catch(IGNORAR),
     readdir(path.join(pasta, "renders")).catch(IGNORAR),
-    listarTresMf(pasta),
+    listarTresMf(path.join(pasta, "stl"), "stl"),
+    listarTresMf(pastaDasVariacoes(), VARIACOES),
     prisma.arquivo.findMany({ where: { caminho: { not: null } } }),
   ]);
+
+  const noDisco = [...dosModelos, ...dasVariacoes];
 
   estado.imagens = (
     await Promise.all(
@@ -184,7 +209,7 @@ async function ler(): Promise<ResultadoLeitura> {
   // passa por todos.
   for (const a of mudou) {
     try {
-      const bytes = new Uint8Array(await readFile(path.join(pasta, a.caminho))) as Bytes;
+      const bytes = new Uint8Array(await readFile(noDiscoDe(pasta, a.caminho))) as Bytes;
       const leitura = await lerTresMf(bytes);
       lidos.push({ ...a, leitura, hash: leitura.hash ?? sha1(bytes) });
     } catch {
@@ -363,7 +388,7 @@ async function gravar(lidos: Lido[], registros: Registro[], presentes: Set<strin
 async function ligarModelos(fontes: string[]) {
   const soltos = await prisma.arquivo.findMany({
     where: { produtoId: null, caminho: { not: null } },
-    select: { id: true, nome: true },
+    select: { id: true, nome: true, caminho: true },
   });
   if (soltos.length === 0) return;
 
@@ -381,7 +406,13 @@ async function ligarModelos(fontes: string[]) {
   const porFonte = new Map(modelos.map((m) => [m.fonte!, m.id]));
 
   for (const a of soltos) {
-    const fonte = fonteDoArquivo(a.nome, fontes);
+    // Na pasta das variações, a subpasta é a fonte: vale mesmo que a pessoa
+    // salve o 3MF com um nome qualquer.
+    const [raiz, subpasta] = a.caminho!.split("/");
+    const fonte =
+      raiz === VARIACOES && porFonte.has(subpasta)
+        ? subpasta
+        : fonteDoArquivo(a.nome, fontes);
     const leva = levaDoArquivo(a.nome);
     const produtoId =
       (fonte && porFonte.get(fonte)) ??

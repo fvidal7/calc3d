@@ -11,6 +11,7 @@
     "test:produto": "node --experimental-strip-types --no-warnings --import ./scripts/ativar-resolver.mjs scripts/teste-produto.mjs",
     "test:tresmf": "node --experimental-strip-types --no-warnings --import ./scripts/ativar-resolver.mjs scripts/teste-tresmf.mjs",
     "test:fila": "node --experimental-strip-types --no-warnings --import ./scripts/ativar-resolver.mjs scripts/teste-fila.mjs",
+    "test:variacao": "node --experimental-strip-types --no-warnings --import ./scripts/ativar-resolver.mjs scripts/teste-variacao.mjs",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "postinstall": "prisma generate"

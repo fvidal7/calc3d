@@ -1,9 +1,8 @@
 "use server";
 
-import { spawn } from "node:child_process";
 import { stat } from "node:fs/promises";
-import path from "node:path";
 import { revalidatePath } from "next/cache";
+import { abrirNoBambuStudio } from "@/lib/bambu";
 import { prisma } from "@/lib/db";
 import { levaDoArquivo, nomeLegivel } from "@/lib/nomes";
 import { dentroDaPasta, imagensDaPasta } from "@/lib/pasta";
@@ -95,10 +94,7 @@ export async function escolherCapa(id: string, imagem: string): Promise<ActionSt
   return { ok: true };
 }
 
-/**
- * Abre o arquivo no Bambu Studio, na mesma máquina em que o Calc3D roda. O
- * caminho sai do banco e é conferido contra a pasta: da tela só vem o id.
- */
+/** O caminho sai do banco e é conferido contra a pasta: da tela só vem o id. */
 export async function abrirNoBambu(arquivoId: string): Promise<ActionState> {
   const arquivo = await prisma.arquivo.findUnique({ where: { id: arquivoId } });
   if (!arquivo?.caminho) return { erro: "Este arquivo não está na pasta dos modelos." };
@@ -108,21 +104,5 @@ export async function abrirNoBambu(arquivoId: string): Promise<ActionState> {
     return { erro: "O arquivo não está mais na pasta." };
   }
 
-  const bambu = path.join(
-    process.env.ProgramFiles ?? "C:\\Program Files",
-    "Bambu Studio",
-    "bambu-studio.exe",
-  );
-  const temBambu = await stat(/* turbopackIgnore: true */ bambu).catch(() => null);
-  // Sem o Bambu no lugar de sempre, o Windows decide com o que abrir.
-  const programa = temBambu ? bambu : "explorer.exe";
-
-  return new Promise((resolve) => {
-    const processo = spawn(programa, [caminho], { detached: true, stdio: "ignore" });
-    processo.once("error", () => resolve({ erro: "Não consegui abrir o Bambu Studio." }));
-    processo.once("spawn", () => {
-      processo.unref();
-      resolve({ ok: true });
-    });
-  });
+  return abrirNoBambuStudio(caminho);
 }

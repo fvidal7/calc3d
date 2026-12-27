@@ -10,6 +10,9 @@ build/
 *.db-wal
 backups/
 
+# variações geradas pelo OpenSCAD (e os 3MF fatiados delas)
+/variacoes/
+
 # fotos das peças (ficam junto com o banco, não no repositório)
 /public/uploads
 
