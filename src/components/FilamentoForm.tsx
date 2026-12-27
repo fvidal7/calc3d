@@ -15,6 +15,7 @@ import {
   parseCents,
   parseDecimal,
 } from "@/lib/money";
+import { hexDoRolo } from "@/lib/rolos";
 import { Alerta } from "./Alerta";
 import { Button, Field, Input, Select } from "./ui";
 
@@ -36,6 +37,9 @@ export function FilamentoForm({
   const [frete, setFrete] = useState("");
   const [peso, setPeso] = useState("1000");
   const [hoje] = useState(() => dataParaInput(new Date()));
+  // O tom acompanha o nome digitado até a pessoa escolher um.
+  const [cor, setCor] = useState("");
+  const [corHex, setCorHex] = useState<string | null>(null);
 
   useEffect(() => {
     if (state?.ok) {
@@ -44,6 +48,8 @@ export function FilamentoForm({
       setPreco("");
       setFrete("");
       setPeso("1000");
+      setCor("");
+      setCorHex(null);
     }
   }, [state]);
 
@@ -87,8 +93,27 @@ export function FilamentoForm({
             ))}
           </Select>
         </Field>
-        <Field label="Cor">
-          <Input name="cor" placeholder="Preto" required />
+        <Field
+          label="Cor"
+          hint="O tom faz o rolo ser reconhecido."
+        >
+          <span className="flex gap-2">
+            <Input
+              name="cor"
+              placeholder="Preto"
+              value={cor}
+              onChange={(e) => setCor(e.target.value)}
+              required
+            />
+            <input
+              type="color"
+              aria-label="Tom da cor"
+              value={corHex ?? hexDoRolo({ cor }) ?? "#808080"}
+              onChange={(e) => setCorHex(e.target.value)}
+              className="h-9 w-11 shrink-0 cursor-pointer rounded-md border border-zinc-700 bg-zinc-900 p-1"
+            />
+            <input type="hidden" name="corHex" value={corHex ?? ""} />
+          </span>
         </Field>
       </div>
 

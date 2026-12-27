@@ -9,6 +9,7 @@ import { Alerta } from "./Alerta";
 import { Button, Field, Input, Select } from "./ui";
 
 type Config = {
+  pastaModelos: string | null;
   custoKwh: number;
   custoMaoObraHoraCents: number;
   margemPadraoPct: number;
@@ -33,6 +34,18 @@ export function ConfiguracaoForm({ config }: { config: Config }) {
   return (
     <form action={formAction} className="space-y-5">
       <Alerta state={state} sucesso="Configurações salvas." />
+
+      <Field
+        label="Pasta dos modelos"
+        hint="Onde ficam as pastas src, stl e renders. O Calc3D só lê, nunca grava nela. Vazio = Modelagem3d, ao lado do Calc3D."
+      >
+        <Input
+          name="pastaModelos"
+          defaultValue={config.pastaModelos ?? ""}
+          placeholder="C:\Users\voce\Modelagem3d"
+          spellCheck={false}
+        />
+      </Field>
 
       <Field
         label="Tarifa de energia (R$/kWh)"
@@ -92,7 +105,7 @@ export function ConfiguracaoForm({ config }: { config: Config }) {
               Backup automático diário do banco
             </span>
             <span className="mt-0.5 block text-xs text-zinc-500">
-              Quando você abre o painel, se a última cópia tiver mais de um dia,
+              Quando você abre o Calc3D, se a última cópia tiver mais de um dia,
               uma nova é gerada em <code>backups/</code>.
             </span>
           </span>

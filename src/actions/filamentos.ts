@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { parseCents, parseDataLocal, parseDecimal } from "@/lib/money";
+import { hexValido } from "@/lib/rolos";
 import type { ActionState } from "@/lib/actionState";
 
 export async function criarFilamento(
@@ -37,6 +38,7 @@ export async function criarFilamento(
       marca,
       material,
       cor,
+      corHex: hexValido(formData.get("corHex")),
       densidade: densidade > 0 ? densidade : null,
       pesoLiquidoG,
       pesoRestanteG,
@@ -67,6 +69,15 @@ export async function ajustarEstoque(
     data: { pesoRestanteG: peso, status: peso > 0 ? "ativo" : "acabado" },
   });
 
+  revalidatePath("/", "layout");
+  return { ok: true };
+}
+
+/** A cor de verdade do rolo: é por ela que ele casa com a cor do fatiador. */
+export async function definirCor(id: string, hex: string): Promise<ActionState> {
+  const corHex = hexValido(hex);
+  if (!corHex) return { erro: "Cor inválida." };
+  await prisma.filamento.update({ where: { id }, data: { corHex } });
   revalidatePath("/", "layout");
   return { ok: true };
 }

@@ -53,6 +53,19 @@ export function formatData(d: Date): string {
   });
 }
 
+/** "hoje", "ontem" ou "24/12": o bastante para uma lista curta. */
+export function formatDia(d: Date, agora = new Date()): string {
+  const dia = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const dias = Math.round((dia(agora) - dia(d)) / 86_400_000);
+  if (dias === 0) return "hoje";
+  if (dias === 1) return "ontem";
+  return d.toLocaleDateString("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    ...(d.getFullYear() === agora.getFullYear() ? {} : { year: "2-digit" }),
+  });
+}
+
 /**
  * Lê um decimal digitado por humano. Aceita "12,50", "12.50", "R$ 1.234,56".
  * Quando há vírgula e ponto, o ÚLTIMO a aparecer é o separador decimal.

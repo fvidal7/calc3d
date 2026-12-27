@@ -174,6 +174,8 @@ export function whereImpressoes(f: FiltroImpressoes): Prisma.ImpressaoWhereInput
           OR: [
             { nome: { contains: f.q } },
             { observacoes: { contains: f.q } },
+            { produto: { is: { nome: { contains: f.q } } } },
+            { consumos: { some: { filamento: { cor: { contains: f.q } } } } },
           ],
         }
       : {}),
@@ -374,8 +376,23 @@ export function lerFiltroProdutos(params: ParamsBrutos): FiltroProdutos {
   };
 }
 
+/**
+ * O catálogo de modelos e o de venda são a mesma tabela, mas a maioria dos
+ * modelos nunca vai ser vendida. Nas telas de venda só entra o que a pessoa
+ * cadastrou como produto, ou o que já tem preço, lote ou venda.
+ */
+export const A_VENDA: Prisma.ProdutoWhereInput = {
+  OR: [
+    { origem: "manual" },
+    { precoTabelaCents: { not: null } },
+    { projetos: { some: {} } },
+    { vendaItens: { some: {} } },
+  ],
+};
+
 export function whereProdutos(f: FiltroProdutos): Prisma.ProdutoWhereInput {
   return {
+    AND: [A_VENDA],
     // Descontinuado sai da lista por padrão, igual ao lote arquivado de peças:
     // ele continua no histórico das vendas, só não atrapalha o dia a dia.
     ...(f.inativos ? {} : { ativo: true }),

@@ -665,6 +665,9 @@ pesado para ganho pequeno), SPA com localStorage (risco real de perder os dados)
 | **5.4** ✅ | Encomendas: prazo de entrega com fila e aviso de atraso, devolução com prejuízo apurado (peça perdida, embalagem, taxa retida, frete de volta), controle de recebimento em D+30 com vencimento, e itens avulsos sem projeto |
 | **6.1** ✅ | Catálogo de produtos: `Produto` com preço de tabela e foto, o projeto vira ordem de produção (`produto_id`), custo por unidade em média ponderada dos lotes, estoque de acabados somado entre as ordens, `VendaItem.produto_id` carimbado nas vendas novas, tela `/produtos` e o botão "Virar produto" no projeto. Nenhuma venda histórica mudou: a migration só acrescentou colunas nulas |
 | **6.2** ✅ | Vender pelo produto: a linha do pedido escolhe um item do catálogo (ou um projeto solto, ou avulso) e congela a média das ordens sem escolher lote; "valor parado em peças prontas" e o ranking "mais vendidos" no painel passam ao grão de quem tem prateleira — o produto quando existe, o projeto solto quando não |
+| **7.1** ✅ | Integração com a Modelagem3d: leitura automática da pasta, confirmação em um clique, fila, catálogo de modelos com imagem, listas, recuperação em lote, correção e repetição de impressões. Projetos, produtos à venda e vendas continuam como estavam |
+| **7.2** | Impressora pela rede: saber sozinho o que começou, terminou ou falhou, e deixar só a confirmação |
+| **7.3** | Criar variação de um modelo (nome, tamanho) pelo OpenSCAD, a partir da ficha do catálogo |
 
 A **calculadora rápida** segue não implementada. O import de G-code cobriu boa
 parte do que ela resolveria: em vez de digitar gramas e horas para simular,

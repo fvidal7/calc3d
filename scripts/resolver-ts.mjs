@@ -13,11 +13,15 @@
  * está em `venda.ts` daria dois donos à mesma regra. Então o desvio fica aqui,
  * no runner: quando o import sem extensão não resolve, tenta de novo com `.ts`.
  */
-export async function resolve(especificador, contexto, proximo) {
+const SRC = new URL("../src/", import.meta.url).href;
+
+export async function resolve(bruto, contexto, proximo) {
+  // O apelido "@/" do tsconfig, para os testes que passam pelo banco.
+  const especificador = bruto.startsWith("@/") ? SRC + bruto.slice(2) : bruto;
   try {
     return await proximo(especificador, contexto);
   } catch (erro) {
-    const relativo = especificador.startsWith(".");
+    const relativo = especificador.startsWith(".") || especificador.startsWith(SRC);
     const semExtensao = !/\.[cm]?[jt]sx?$/.test(especificador);
     if (relativo && semExtensao) {
       return proximo(`${especificador}.ts`, contexto);

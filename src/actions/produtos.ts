@@ -97,9 +97,14 @@ export async function definirPrecoTabelaProduto(
 export async function excluirProduto(id: string): Promise<ActionState> {
   const produto = await prisma.produto.findUnique({
     where: { id },
-    select: { foto: true },
+    select: { foto: true, origem: true },
   });
   if (!produto) return { erro: "Produto não encontrado." };
+  if (produto.origem === "pasta") {
+    return {
+      erro: "Este modelo vem da pasta, então voltaria na próxima leitura. Desmarque \"À venda\" na ficha para tirá-lo da frente.",
+    };
+  }
 
   await prisma.produto.delete({ where: { id } });
   await apagarFoto(produto.foto);

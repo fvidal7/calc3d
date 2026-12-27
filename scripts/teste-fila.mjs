@@ -1,0 +1,186 @@
+/**
+ * Da pasta ao registro, com banco e pasta de mentira.
+ *
+ *   npm run test:fila
+ *
+ * Monta tudo numa pasta temporária: o banco nasce das migrações de verdade (nunca
+ * encosta no dev.db) e os 3MF são ZIPs mínimos. O que se confere é o que não dá
+ * para ver na tela: se o estoque volta exatamente ao que era e se o histórico
+ * acompanha o arquivo quando ele muda de lugar.
+ */
+
+import Database from "better-sqlite3";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { zip } from "./zip-minimo.mjs";
+
+const raiz = path.join(import.meta.dirname, "..");
+const temp = mkdtempSync(path.join(tmpdir(), "calc3d-teste-"));
+const banco = path.join(temp, "teste.db");
+const pasta = path.join(temp, "modelos");
+
+const sqlite = new Database(banco);
+const migracoes = path.join(raiz, "prisma", "migrations");
+for (const m of readdirSync(migracoes).filter((n) => /^\d/.test(n)).sort()) {
+  sqlite.exec(readFileSync(path.join(migracoes, m, "migration.sql"), "utf8"));
+}
+sqlite.close();
+process.env.DATABASE_URL = `file:${banco.replaceAll("\\", "/")}`;
+
+const { prisma } = await import("../src/lib/db.ts");
+const { sincronizarPasta } = await import("../src/lib/pasta.ts");
+const { confirmarTrabalho, enfileirar } = await import("../src/lib/confirmar.ts");
+const { corrigirImpressao, desfazerImpressao } = await import("../src/lib/registro.ts");
+
+let falhas = 0;
+function ok(rotulo, real, esperado) {
+  const a = JSON.stringify(real);
+  const b = JSON.stringify(esperado);
+  if (a !== b) {
+    falhas++;
+    console.log(`FALHOU ${rotulo}\n  esperado ${b}\n  veio     ${a}`);
+  } else {
+    console.log(`ok  ${rotulo}`);
+  }
+}
+async function recusa(rotulo, promessa, trecho) {
+  const erro = await promessa.then(() => null, (e) => e.message);
+  ok(rotulo, erro?.includes(trecho) ?? false, true);
+}
+
+const DIA = 86_400_000;
+function fatiar(nome, { cor = "#DCC7A1", gramas = 40, md5 = nome, pausa = false, dias = 0 } = {}) {
+  const destino = path.join(pasta, "stl", nome);
+  mkdirSync(path.dirname(destino), { recursive: true });
+  writeFileSync(
+    destino,
+    zip({
+      "Metadata/slice_info.config": `<plate><metadata key="prediction" value="7200"/><metadata key="weight" value="${gramas}"/><metadata key="pause_count" value="${pausa ? 1 : 0}"/><filament id="1" type="PLA" color="${cor}" used_m="1" used_g="${gramas}"/></plate>`,
+      "Metadata/plate_1.gcode": "G1 X1 E30\nM400 U1\nG1 X1 E10\n",
+      "Metadata/plate_1.gcode.md5": md5,
+      "Metadata/plate_1.png": `png de ${md5}`,
+    }),
+  );
+  const quando = new Date(Date.now() - dias * DIA);
+  utimesSync(destino, quando, quando);
+}
+const ler = () => sincronizarPasta(true);
+const arquivo = (nome) => prisma.arquivo.findFirst({ where: { nome }, include: { produto: true, trabalhos: true } });
+const peso = async (id) => (await prisma.filamento.findUnique({ where: { id } })).pesoRestanteG;
+const tx = (f) => prisma.$transaction(f);
+
+try {
+  mkdirSync(path.join(pasta, "src"), { recursive: true });
+  for (const [f, t] of [["caixa_presente", '// Caixinha de presente — com tampa'], ["triskle_trio", "// Triskle em 3 partes: um para cada"]]) {
+    writeFileSync(path.join(pasta, "src", `${f}.scad`), t);
+  }
+  await prisma.configuracao.create({ data: { id: 1, custoKwh: 1, pastaModelos: pasta, usarDepreciacao: false } });
+  await prisma.impressora.create({ data: { id: "mini", nome: "Mini", potenciaMediaW: 100, custoManutencaoHoraCents: 10 } });
+  const rolo = (id, cor, pesoRestanteG) =>
+    prisma.filamento.create({ data: { id, marca: "X", material: "PLA", cor, pesoLiquidoG: 1000, pesoRestanteG, precoPagoCents: 10000 } });
+  await rolo("bege", "Bege", 500);
+  await rolo("verde", "Verde", 5);
+
+  /* ---------------- leitura ---------------- */
+  fatiar("caixa_presente_1.3mf", { dias: 10 });
+  fatiar("caixa_presente_2_tampa.3mf", { pausa: true });
+  fatiar("fila_1_pote.3mf");
+  fatiar("triskle_antigos/triskle_v1.3mf");
+  writeFileSync(path.join(pasta, "stl", "quebrado.3mf"), "isto não é um zip");
+  const r1 = await ler();
+  ok("primeira leitura", [r1.novos, r1.ilegiveis], [4, ["stl/quebrado.3mf"]]);
+  ok("modelos criados com o nome da descrição", (await prisma.produto.findMany({ orderBy: { nome: "asc" } })).map((p) => p.nome), ["Caixinha de presente", "Triskle em 3 partes"]);
+  const tampa = await arquivo("caixa_presente_2_tampa.3mf");
+  ok("ligado ao modelo e perguntando", [tampa.produto.fonte, tampa.trabalhos[0].estado], ["caixa_presente", "novo"]);
+  const antigo = await arquivo("triskle_v1.3mf");
+  ok("versão antiga entra sem perguntar", [antigo.antigo, antigo.trabalhos.length], [true, 0]);
+  const r2 = await ler();
+  ok("segunda leitura não mexe em nada", [r2.novos, r2.alterados, await prisma.trabalho.count()], [0, 0, 3]);
+
+  /* ---------------- confirmar e desfazer ---------------- */
+  const t = tampa.trabalhos[0].id;
+  await recusa("sem rolo não registra", tx((x) => confirmarTrabalho(x, t, { resultado: "sucesso", rolos: ["bege", ""] })), "Escolha o rolo");
+  const c1 = await tx((x) => confirmarTrabalho(x, t, { resultado: "sucesso", rolos: ["bege", "verde"] }));
+  ok("custo: 40 g a R$ 0,10 + 0,2 kWh + 2 h de manutenção", c1.impressao.custoTotalCents, 400 + 20 + 20);
+  ok("estoque: o verde tinha 5 g e zerou", [await peso("bege"), await peso("verde")], [470, 0]);
+  ok("avisou do rolo zerado", c1.avisos.length, 1);
+  ok("ligada ao modelo", c1.impressao.produtoId, tampa.produtoId);
+  await recusa("segundo clique não duplica", tx((x) => confirmarTrabalho(x, t, { resultado: "sucesso", rolos: ["bege", "verde"] })), "já foi respondido");
+  await tx((x) => desfazerImpressao(x, c1.impressao.id));
+  ok("desfazer devolve só o que saiu", [await peso("bege"), await peso("verde")], [500, 5]);
+  ok("e a pergunta volta", (await prisma.trabalho.findUnique({ where: { id: t } })).estado, "novo");
+  ok("com os rolos lembrados", JSON.parse((await arquivo(tampa.nome)).partes).map((p) => p.filamentoId), ["bege", "verde"]);
+  ok("rolo zerado voltou a ficar ativo", (await prisma.filamento.findUnique({ where: { id: "verde" } })).status, "ativo");
+
+  /* ---------------- falha ---------------- */
+  const f1 = await tx((x) => confirmarTrabalho(x, t, { resultado: "falha", rolos: ["bege", "verde"], fracao: 0.5, refazer: true }));
+  ok("falha na metade não gasta a segunda cor", [await peso("bege"), await peso("verde")], [480, 5]);
+  ok("metade do tempo", f1.impressao.tempoHoras, 1);
+  ok("continua na fila", (await prisma.trabalho.findUnique({ where: { id: t } })).estado, "fila");
+  await tx((x) => desfazerImpressao(x, f1.impressao.id));
+  ok("desfazer a falha volta ao estado de antes", [(await prisma.trabalho.findUnique({ where: { id: t } })).estado, await peso("bege")], ["novo", 500]);
+
+  /* ---------------- recuperar sem mexer no rolo ---------------- */
+  const caixa = await arquivo("caixa_presente_1.3mf");
+  const c2 = await tx((x) => confirmarTrabalho(x, caixa.trabalhos[0].id, { resultado: "sucesso", rolos: ["bege"], baixarEstoque: false }));
+  ok("recuperada com a data do arquivo", c2.impressao.data.getTime(), caixa.modificadoEm.getTime());
+  ok("sem baixar estoque", await peso("bege"), 500);
+
+  /* ---------------- corrigir ---------------- */
+  await prisma.configuracao.update({ where: { id: 1 }, data: { custoKwh: 9 } });
+  await prisma.filamento.update({ where: { id: "bege" }, data: { precoPagoCents: 90000 } });
+  const base = { nome: "Caixa", data: new Date(), impressoraId: "mini", projetoId: null, tempoHoras: 4, qtdPecas: 2, status: "sucesso", custoExtraCents: 100, observacoes: null };
+  await tx((x) => corrigirImpressao(x, c2.impressao.id, { ...base, consumos: [{ filamentoId: "bege", gramas: 50 }] }));
+  const corrigida = await prisma.impressao.findUnique({ where: { id: c2.impressao.id } });
+  ok("corrigir usa os preços do dia, não os de hoje", [corrigida.custoFilamentoCents, corrigida.custoEnergiaCents, corrigida.custoManutencaoCents, corrigida.custoTotalCents], [500, 40, 40, 680]);
+  ok("corrigir uma recuperada segue sem mexer no estoque", await peso("bege"), 500);
+  const c3 = await tx((x) => confirmarTrabalho(x, t, { resultado: "sucesso", rolos: ["bege", "bege"] }));
+  ok("duas partes no mesmo rolo somam", [await peso("bege"), await prisma.impressaoFilamento.count({ where: { impressaoId: c3.impressao.id } })], [460, 1]);
+  await tx((x) => corrigirImpressao(x, c3.impressao.id, { ...base, consumos: [{ filamentoId: "bege", gramas: 100 }] }));
+  ok("corrigir acerta o estoque pela diferença", await peso("bege"), 400);
+  await tx((x) => desfazerImpressao(x, c3.impressao.id));
+  ok("e excluir depois devolve o corrigido", await peso("bege"), 500);
+
+  /* ---------------- a pasta muda ---------------- */
+  await tx((x) => confirmarTrabalho(x, t, { resultado: "sucesso", rolos: ["bege", "verde"] }));
+  mkdirSync(path.join(pasta, "stl", "caixa_antigos"), { recursive: true });
+  renameSync(path.join(pasta, "stl", tampa.nome), path.join(pasta, "stl", "caixa_antigos", "tampa_v1.3mf"));
+  fatiar(tampa.nome, { pausa: true, md5: "nova", gramas: 44 });
+  await ler();
+  const [v1, v2] = [await arquivo("tampa_v1.3mf"), await arquivo(tampa.nome)];
+  ok("a versão guardada leva o histórico junto", [v1.id === tampa.id, v1.antigo, await prisma.impressao.count({ where: { arquivoId: v1.id } })], [true, true, 1]);
+  ok("a nova pergunta de novo, já com os rolos", [v2.trabalhos.map((x) => x.estado), JSON.parse(v2.partes).map((p) => p.filamentoId)], [["novo"], ["bege", "verde"]]);
+
+  fatiar("fila_1_pote.3mf", { md5: "refatiado" });
+  await ler();
+  ok("refatiar sem ter respondido não pergunta duas vezes", (await arquivo("fila_1_pote.3mf")).trabalhos.length, 1);
+
+  const triskle = await prisma.produto.findFirst({ where: { fonte: "triskle_trio" } });
+  await prisma.arquivo.updateMany({ where: { nome: "fila_1_pote.3mf" }, data: { produtoId: triskle.id } });
+  fatiar("fila_2_tampa.3mf");
+  await ler();
+  ok("irmão da mesma leva herda a ligação", (await arquivo("fila_2_tampa.3mf")).produtoId, triskle.id);
+
+  rmSync(path.join(pasta, "stl", "fila_2_tampa.3mf"));
+  await ler();
+  ok("arquivo apagado fica marcado, não some", (await arquivo("fila_2_tampa.3mf")).sumiu, true);
+  renameSync(pasta, `${pasta}_fora`);
+  ok("pasta fora do ar não marca nada", [(await ler()).pasta, await prisma.arquivo.count({ where: { sumiu: true } })], [null, 1]);
+  renameSync(`${pasta}_fora`, pasta);
+
+  /* ---------------- fila e listas ---------------- */
+  const pote = await arquivo("fila_1_pote.3mf");
+  const lista = await prisma.lista.create({ data: { nome: "Natal" } });
+  await tx((x) => enfileirar(x, pote.id, null));
+  await tx((x) => enfileirar(x, pote.id, null));
+  await tx((x) => enfileirar(x, pote.id, lista.id));
+  const itens = await prisma.trabalho.findMany({ where: { arquivoId: pote.id } });
+  ok("fila e lista usam o mesmo item", itens.map((i) => [i.estado, i.listaId === lista.id]), [["fila", true]]);
+} finally {
+  await prisma.$disconnect();
+  rmSync(temp, { recursive: true, force: true });
+}
+
+console.log(falhas ? `\n${falhas} falha(s)` : "\nTudo certo.");
+process.exit(falhas ? 1 : 0);

@@ -63,7 +63,7 @@ export function AdicionarPecaProjeto({
           inputMode="numeric"
           placeholder="qtd"
           onChange={(e) => setQtd(e.target.value)}
-          className={`${inputCls} w-20`}
+          className={`${inputCls} max-w-20`}
         />
         <Button type="submit" disabled={pendente || quantidade <= 0}>
           {pendente ? "..." : "Lançar"}

@@ -7,6 +7,7 @@ import {
   type DadosFatia,
 } from "@/lib/fatiado";
 import { formatHoras, formatNumero } from "@/lib/money";
+import { lerTresMf, type ParteImpressa } from "@/lib/tresmf";
 import { Button } from "./ui";
 
 /**
@@ -27,7 +28,12 @@ export function ImportarFatia({
   onImportar,
 }: {
   /** Recebe o que o arquivo tinha; quem chama decide como preencher o formulário. */
-  onImportar: (dados: DadosFatia, arquivo: string) => ResultadoImportacao;
+  onImportar: (
+    dados: DadosFatia,
+    arquivo: string,
+    /** Gramas por cor, com a cor do fatiador. Só o 3MF traz; no G-code é null. */
+    partes: ParteImpressa[] | null,
+  ) => ResultadoImportacao;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [lendo, setLendo] = useState(false);
@@ -47,7 +53,14 @@ export function ImportarFatia({
     setErro(null);
     try {
       const dados = await lerArquivoFatiado(arquivo);
-      const { preenchidos, avisos = [] } = onImportar(dados, arquivo.name);
+      const partes = /\.3mf$/i.test(arquivo.name)
+        ? (await lerTresMf(new Uint8Array(await arquivo.arrayBuffer()))).partes
+        : null;
+      const { preenchidos, avisos = [] } = onImportar(
+        dados,
+        arquivo.name,
+        partes?.length ? partes : null,
+      );
       setResumo({
         arquivo: arquivo.name,
         dados,

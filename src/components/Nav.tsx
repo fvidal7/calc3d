@@ -7,41 +7,39 @@ import { useEffect, useRef, useState } from "react";
 type Item = { href: string; label: string };
 type Grupo = { id: string; label: string; itens: Item[] };
 
-const PAINEL: Item = { href: "/", label: "Painel" };
 const CONFIGURACOES: Item = { href: "/configuracoes", label: "Configurações" };
 
+/** O que se usa a cada impressão fica à mostra, a um clique. */
+const PRINCIPAIS: Item[] = [
+  { href: "/", label: "Início" },
+  { href: "/catalogo", label: "Catálogo" },
+  { href: "/listas", label: "Listas" },
+  { href: "/impressoes", label: "Histórico" },
+  { href: "/filamentos", label: "Rolos" },
+];
+
 /**
- * O agrupamento segue o caminho da peça, não a ordem em que as telas foram
- * feitas: primeiro o que sai da impressora, depois o que vira dinheiro, por
- * último o que foi comprado para alimentar as duas coisas.
- *
- * "Preços de filamento" mora em Insumos, não em Vendas: é o histórico do que
- * VOCÊ pagou por rolo, não o preço que você cobra.
+ * O resto continua inteiro, só que guardado. "Preços de filamento" mora em
+ * Cadastros, não em Vendas: é o histórico do que VOCÊ pagou por rolo, não o
+ * preço que você cobra.
  */
 const GRUPOS: Grupo[] = [
-  {
-    id: "producao",
-    label: "Produção",
-    itens: [
-      { href: "/impressoes", label: "Impressões" },
-      { href: "/projetos", label: "Projetos" },
-      { href: "/impressoras", label: "Impressoras" },
-    ],
-  },
   {
     id: "vendas",
     label: "Vendas",
     itens: [
-      { href: "/produtos", label: "Produtos" },
-      { href: "/vendas", label: "Vendas" },
+      { href: "/vendas", label: "Pedidos" },
+      { href: "/produtos", label: "Produtos e preços" },
+      { href: "/projetos", label: "Projetos" },
+      { href: "/painel", label: "Painel de custos" },
     ],
   },
   {
-    id: "insumos",
-    label: "Insumos",
+    id: "cadastros",
+    label: "Cadastros",
     itens: [
-      { href: "/filamentos", label: "Filamentos" },
-      { href: "/pecas", label: "Peças" },
+      { href: "/impressoras", label: "Impressoras" },
+      { href: "/pecas", label: "Peças compradas" },
       { href: "/precos", label: "Preços de filamento" },
     ],
   },
@@ -96,14 +94,21 @@ export function Nav() {
           <span className="text-sm font-semibold text-zinc-100">Calc3D</span>
         </Link>
 
-        <Link
-          href={PAINEL.href}
-          className={`${BOTAO} ${
-            estaAtivo(pathname, PAINEL.href) ? BOTAO_ATIVO : BOTAO_INATIVO
-          }`}
-        >
-          {PAINEL.label}
-        </Link>
+        {PRINCIPAIS.map((item) => {
+          const ativo = estaAtivo(pathname, item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={ativo ? "page" : undefined}
+              className={`${BOTAO} ${ativo ? BOTAO_ATIVO : BOTAO_INATIVO}`}
+            >
+              {item.label}
+            </Link>
+          );
+        })}
+
+        <span aria-hidden="true" className="mx-2 h-5 w-px bg-zinc-800" />
 
         {GRUPOS.map((grupo) => {
           const grupoAtivo = grupo.itens.some((i) =>

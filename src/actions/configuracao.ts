@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { ARREDONDAMENTOS } from "@/lib/preco";
 import { parseCents, parseDecimal } from "@/lib/money";
+import { ehPasta } from "@/lib/pasta";
 import type { ActionState } from "@/lib/actionState";
 
 export async function salvarConfiguracao(
@@ -40,8 +41,14 @@ export async function salvarConfiguracao(
   const emDias = (campo: string) =>
     Math.max(0, Math.round(parseDecimal(formData.get(campo))));
 
+  const pastaModelos = String(formData.get("pastaModelos") ?? "").trim() || null;
+  if (pastaModelos && !(await ehPasta(pastaModelos))) {
+    return { erro: `Não encontrei a pasta ${pastaModelos}.` };
+  }
+
   const alertaEstoqueG = parseDecimal(formData.get("alertaEstoqueG"));
   const dados = {
+    pastaModelos,
     custoKwh,
     custoMaoObraHoraCents: parseCents(formData.get("custoMaoObraHora")),
     margemPadraoPct: parseDecimal(formData.get("margemPadraoPct")),

@@ -13,10 +13,12 @@ export function AjusteEstoque({
   acao,
   valorAtual,
   sufixo,
+  rotulo = "Ajustar",
 }: {
   acao: (valor: number) => Promise<ActionState>;
   valorAtual: number;
   sufixo?: string;
+  rotulo?: string;
 }) {
   const [aberto, setAberto] = useState(false);
   const [valor, setValor] = useState(String(valorAtual));
@@ -34,7 +36,7 @@ export function AjusteEstoque({
           setAberto(true);
         }}
       >
-        Ajustar
+        {rotulo}
       </Button>
     );
   }
@@ -46,7 +48,7 @@ export function AjusteEstoque({
         value={valor}
         inputMode="decimal"
         onChange={(e) => setValor(e.target.value)}
-        className={`${inputCls} w-24 px-2 py-1 text-xs`}
+        className={`${inputCls} max-w-24 px-2 py-1 text-xs`}
       />
       {sufixo && <span className="text-xs text-zinc-500">{sufixo}</span>}
       <Button

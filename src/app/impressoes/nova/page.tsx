@@ -10,9 +10,15 @@ export const dynamic = "force-dynamic";
 export default async function NovaImpressaoPage({
   searchParams,
 }: {
-  searchParams: Promise<{ projeto?: string }>;
+  searchParams: Promise<{ projeto?: string; repetir?: string }>;
 }) {
-  const { projeto } = await searchParams;
+  const { projeto, repetir } = await searchParams;
+  const original = repetir
+    ? await prisma.impressao.findUnique({
+        where: { id: repetir },
+        include: { consumos: true },
+      })
+    : null;
 
   const [impressoras, filamentos, projetos, config] = await Promise.all([
     prisma.impressora.findMany({
@@ -67,7 +73,7 @@ export default async function NovaImpressaoPage({
   return (
     <>
       <PageHeader
-        titulo="Nova impressão"
+        titulo={original ? "Repetir impressão" : "Registrar à mão"}
         descricao="O custo é calculado enquanto você digita e fica congelado ao salvar."
         action={
           <Link href="/impressoes">
@@ -81,6 +87,21 @@ export default async function NovaImpressaoPage({
         usarDepreciacao={config.usarDepreciacao}
         projetos={projetos}
         projetoInicial={projeto}
+        inicial={
+          original
+            ? {
+                ...original,
+                modo: "repetir",
+                // Rolo que já acabou não serve para uma impressão de hoje.
+                consumos: original.consumos.map((c) => ({
+                  filamentoId: filamentos.some((f) => f.id === c.filamentoId)
+                    ? c.filamentoId
+                    : "",
+                  gramas: c.gramasUsadas,
+                })),
+              }
+            : undefined
+        }
         impressoras={impressoras.map((i) => ({
           id: i.id,
           nome: i.nome,
@@ -93,6 +114,9 @@ export default async function NovaImpressaoPage({
           id: f.id,
           label: `${f.marca} ${f.material} ${f.cor}`,
           material: f.material,
+          cor: f.cor,
+          corHex: f.corHex,
+          status: f.status,
           densidade: f.densidade,
           custoPorGrama: custoPorGrama(
             f.precoPagoCents,

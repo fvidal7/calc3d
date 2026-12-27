@@ -115,6 +115,19 @@ $stampEm = [datetime]::MinValue
 if (Test-Path $stamp) { $stampEm = (Get-Item $stamp).LastWriteTime }
 
 if ((UltimaMudanca @($migracoes)) -gt $stampEm) {
+    # O banco e o unico historico que existe: antes de mudar a estrutura dele,
+    # guarda uma copia. O nome foge do padrao calc3d-*.db de proposito, para a
+    # rotacao de backups nao apagar esta.
+    $banco = Join-Path $raiz 'dev.db'
+    if (Test-Path $banco) {
+        $pasta = Join-Path $raiz 'backups'
+        if (-not (Test-Path $pasta)) { New-Item -ItemType Directory -Path $pasta | Out-Null }
+        $copia = Join-Path $pasta ("pre-migracao-{0}.db" -f (Get-Date -Format 'yyyyMMdd-HHmmss'))
+        & $node.Source (Join-Path $raiz 'scripts\copiar-banco.mjs') $banco $copia
+        if ($LASTEXITCODE -ne 0) { Falhar 'Nao consegui copiar o banco. Nada foi mudado nele.' }
+        Escrever "  Copia do banco em backups\$(Split-Path -Leaf $copia)" 'DarkGray'
+    }
+
     Escrever '  Aplicando migracoes do banco...' 'Cyan'
     & $npm.Source exec -- prisma migrate deploy
     if ($LASTEXITCODE -ne 0) { Falhar 'prisma migrate deploy falhou.' }

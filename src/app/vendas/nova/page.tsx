@@ -18,7 +18,7 @@ export default async function NovoPedidoPage({
   const { projeto, produto } = await searchParams;
 
   const [itens, canais, config] = await Promise.all([
-    getItensParaPedido(),
+    getItensParaPedido(produto),
     getCanaisUsados(),
     getConfiguracao(),
   ]);

@@ -15,7 +15,9 @@ preta que fica atrás é o servidor — fechar ela encerra o Calc3D.
 
 O atalho cuida sozinho de instalar dependência faltando, aplicar migração
 pendente e recompilar quando o código mudou desde o último build. Só o build
-demora (~1 min), e só acontece depois de uma alteração no código.
+demora (~1 min), e só acontece depois de uma alteração no código. Antes de
+aplicar uma migração ele guarda `backups/pre-migracao-<data>.db`, que a rotação
+automática não apaga; se a cópia falhar, a migração não roda.
 
 Se o atalho sumir, recrie com:
 
@@ -37,6 +39,45 @@ Se for a primeira vez (ou depois de um `git clone`):
 npm install && npx prisma migrate dev
 ```
 
+## O dia a dia
+
+O Calc3D lê a pasta da Modelagem3d (`src`, `stl` e `renders`) e nunca grava
+nela. Fatiou no Bambu Studio e salvou o 3MF na pasta `stl`? Ele aparece sozinho
+no **Início**, com nome, imagem da placa, tempo, gramas de cada cor e custo. Só
+falta responder:
+
+- **Deu certo** registra a impressão e baixa o peso dos rolos.
+- **Falhou** pergunta em que ponto parou, cobra só o que foi gasto e deixa a
+  peça na fila para tentar de novo.
+- **Não imprimi** tira da frente. **Vou imprimir depois** põe na fila.
+
+Qualquer resposta tem **Desfazer**. Arquivo baixado de site entra arrastando o
+3MF para a tela, ou pelo botão **Abrir arquivo baixado**.
+
+**Catálogo** é a grade de modelos: cada `.scad` vira um, e os 3MF se ligam a ele
+pelo nome. O que o nome não resolve aparece no topo para ligar uma vez, e a
+ligação vale para os próximos da mesma leva. A ficha do modelo junta arquivos,
+custo, histórico e os botões de pôr na fila e abrir no Bambu Studio.
+
+**Listas** juntam o que imprimir para um fim ("Presentes de Natal"): mostram o
+que falta, quanto tempo leva e se o rolo de cada cor dá conta.
+
+**Histórico** tem tudo o que saiu, com busca que filtra enquanto se digita. Dá
+para corrigir um registro (os preços do dia continuam valendo) e repetir.
+
+**Recuperar** (link no Início) responde de uma vez os arquivos antigos que
+ficaram sem registro. Por padrão não desconta dos rolos: é mais certo pesar.
+
+Três regras que valem conhecer:
+
+- **Cor.** O rolo é achado pela cor do fatiador, então vale acertar o quadradinho
+  de cor em **Rolos**. O verde `#00AE42` é o padrão do Bambu e quer dizer "ninguém
+  escolheu": nesse caso a tela pergunta. A cor depois de uma pausa também é
+  perguntada uma vez e lembrada para aquele arquivo.
+- **Identidade.** Um fatiamento é reconhecido pelo conteúdo, não pelo nome.
+  Refatiar cria uma pergunta nova; mover ou renomear, não.
+- **Só leitura.** Se a pasta estiver fora do ar, nada é apagado nem marcado.
+
 ## Primeiros passos no app
 
 1. **Configurações** → informe a tarifa de energia (R$/kWh). Pegue na conta de
@@ -45,12 +86,12 @@ npm install && npx prisma migrate dev
    potência nominal da fonte. Uma Ender 3 é 350 W de placa mas gira em ~100 W;
    usar o nominal infla o custo de energia em 3–4×. Um wattímetro de tomada
    resolve isso por uns R$50.
-3. **Filamentos** → um registro por rolo físico. O custo por grama sai do preço
+3. **Rolos** → um registro por rolo físico. O custo por grama sai do preço
    pago (mais frete) dividido pelo peso líquido — só o filamento, sem o carretel,
    que pesa 200–250 g.
-4. **Impressões** → arraste o arquivo fatiado no formulário e o tempo e as
-   gramas vêm dele. O custo aparece enquanto você digita e o estoque do rolo
-   baixa sozinho ao salvar.
+4. **Início** → responda o que saiu da impressora. Para o que não tem arquivo,
+   **Registrar à mão** abre o formulário, com o custo aparecendo enquanto você
+   digita.
 5. **Peças** → um registro por lote comprado (100 parafusos, 50 ímãs). O custo
    unitário sai do preço do lote mais frete, dividido pela quantidade.
 6. **Projetos** → junte as impressões e as peças de um mesmo objeto para ver o
@@ -126,7 +167,7 @@ de peças prontas — esse saldo é derivado, então não há nada a estornar.
 
 ## Import do arquivo fatiado
 
-No formulário de nova impressão, arraste o `.gcode` ou o `.3mf` que o slicer
+No formulário **Registrar à mão**, arraste o `.gcode` ou o `.3mf` que o slicer
 gerou. Tempo, gramas e nome da peça saem dos comentários que o próprio fatiador
 escreve no arquivo. Funciona com PrusaSlicer/SuperSlicer, OrcaSlicer, Bambu
 Studio, Cura e Simplify3D; multimaterial vira uma linha por rolo, casada pelo
@@ -359,7 +400,7 @@ baixa exatamente a lista que está na tela, com separador `;` e vírgula decimal
 ## Backup
 
 O banco inteiro é o arquivo `dev.db` na raiz. As **Configurações** cuidam disso:
-quando você abre o painel e a última cópia já tem mais de um dia, uma nova é
+quando você abre o Calc3D e a última cópia já tem mais de um dia, uma nova é
 gerada em `backups/` (as 10 mais recentes ficam guardadas). Também dá para
 gerar na hora, baixar pelo navegador ou apagar as antigas.
 
@@ -383,6 +424,14 @@ src/lib/venda.ts          resultado do pedido: rateio, funil, estoque de acabado
 src/lib/produto.ts        catálogo: média ponderada dos lotes, estoque somado,
                           de qual produto é cada linha de venda, para onde a
                           linha do pedido aponta e quem manda no preço de tabela
+src/lib/pasta.ts          leitura da Modelagem3d: o que é novo, mudou ou sumiu
+src/lib/tresmf.ts         3MF do Bambu: tempo, gramas por cor e pausa, miniatura
+src/lib/rolos.ts          qual rolo casa com a cor do fatiador
+src/lib/nomes.ts          nome legível, categoria e busca sem acento
+src/lib/fila.ts           regras da fila (puro) e custo previsto
+src/lib/confirmar.ts      responder um item da fila e enfileirar
+src/lib/registro.ts       gravar, corrigir e desfazer impressão, com o estoque
+src/lib/catalogo.ts       leituras prontas do Início, Catálogo e Listas
 src/lib/fatiado.ts        leitura de .gcode/.3mf (roda no navegador)
 src/lib/zip.ts            leitor mínimo de ZIP, porque o 3MF é um ZIP
 src/lib/historicoPreco.ts série de preço de filamento derivada dos rolos
@@ -395,6 +444,9 @@ src/lib/upload.ts         fotos em public/uploads
 src/lib/cores.ts          cores dos gráficos e das barras de custo
 src/actions/              server actions (mutações)
 src/components/           UI e formulários
+src/app/catalogo/         grade de modelos e a ficha de cada um
+src/app/listas/           listas do que imprimir
+src/app/recuperar/        resposta em lote dos arquivos antigos
 src/app/vendas/           lista de pedidos com filtros e o pedido multi-item
 src/app/produtos/         catálogo e a tela do produto
 src/app/api/              downloads: /api/export/<lista>, /api/backup/<arquivo>
@@ -402,6 +454,9 @@ src/app/                  rotas
 scripts/teste-fatiado.mjs fixtures dos formatos de G-code/3MF
 scripts/teste-venda.mjs   conferência do rateio e das fórmulas de venda
 scripts/teste-produto.mjs conferência da média ponderada e do vínculo produto↔venda
+scripts/teste-tresmf.mjs  conferência do 3MF, das cores e dos nomes
+scripts/teste-fila.mjs    da pasta ao estoque, num banco e numa pasta temporários
+scripts/copiar-banco.mjs  cópia consistente do banco, usada pelo atalho
 scripts/resolver-ts.mjs   hook que deixa o Node puro resolver import sem extensão
 ```
 
@@ -429,9 +484,10 @@ npm run test:produto
 
 ## Roadmap
 
-Veja [PLANO.md](PLANO.md). Está tudo implementado: Fases 1 a 4, 5.1/5.2/5.3/5.4
-(controle de vendas, tela de pedidos, painel financeiro e encomendas) e
-6.1/6.2 (catálogo de produtos e venda pelo catálogo).
+Veja [PLANO.md](PLANO.md). Implementado: Fases 1 a 4, 5.1/5.2/5.3/5.4
+(controle de vendas, tela de pedidos, painel financeiro e encomendas), 6.1/6.2
+(catálogo de produtos e venda pelo catálogo) e 7.1 (leitura da pasta, fila,
+catálogo de modelos e listas). Faltam 7.2 (impressora) e 7.3 (variações).
 
 A **calculadora rápida** ficou de fora — na prática o import de G-code cobre o
 caso: joga-se o arquivo no formulário, o custo aparece, e não salvar equivale a

@@ -7,6 +7,7 @@ import {
 import { AcaoBotao } from "@/components/AcaoBotao";
 import { AjusteEstoque } from "@/components/AjusteEstoque";
 import { BarraFiltro } from "@/components/BarraFiltro";
+import { CorDoRolo } from "@/components/CorDoRolo";
 import { FilamentoForm } from "@/components/FilamentoForm";
 import {
   Badge,
@@ -23,6 +24,7 @@ import { lerFiltroFilamentos, queryFilamentos, whereFilamentos } from "@/lib/fil
 import { historicoPreco } from "@/lib/historicoPreco";
 import { formatBRL, formatData, formatNumero, formatRsGrama } from "@/lib/money";
 import { getConfiguracao } from "@/lib/queries";
+import { hexDoRolo } from "@/lib/rolos";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +85,7 @@ export default async function FilamentosPage({
   return (
     <>
       <PageHeader
-        titulo="Filamentos"
+        titulo="Rolos"
         descricao={`Cada registro é um rolo físico. ${formatNumero(estoqueTotalG)} g em estoque ativo${
           temFiltro ? " no filtro atual" : ""
         }.`}
@@ -163,6 +165,7 @@ export default async function FilamentosPage({
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
+                        <CorDoRolo id={f.id} hex={hexDoRolo(f)} nome={`${f.marca} ${f.cor}`} />
                         <h3 className="font-medium text-zinc-100">
                           {f.marca} {f.material}
                         </h3>

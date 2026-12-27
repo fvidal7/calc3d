@@ -1,7 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useState } from "react";
-import { criarImpressao } from "@/actions/impressoes";
+import { criarImpressao, editarImpressao } from "@/actions/impressoes";
 import { ESTADO_INICIAL } from "@/lib/actionState";
 import { calcularCusto } from "@/lib/custo";
 import {
@@ -11,6 +11,7 @@ import {
 } from "@/lib/fatiado";
 import { TAMANHO_MAX_MB, TIPOS_ACEITOS } from "@/lib/fotos";
 import {
+  centsToInput,
   dataParaInput,
   formatBRL,
   formatNumero,
@@ -19,6 +20,9 @@ import {
   parseDecimal,
   parseHoras,
 } from "@/lib/money";
+import { sugerirNome } from "@/lib/nomes";
+import { acharRolo, type RoloParaCasar } from "@/lib/rolos";
+import type { ParteImpressa } from "@/lib/tresmf";
 import { Alerta } from "./Alerta";
 import { ImportarFatia, type ResultadoImportacao } from "./ImportarFatia";
 import { Button, Field, Input, Select, Textarea, inputCls } from "./ui";
@@ -32,26 +36,44 @@ export type ImpressoraOpt = {
   custoManutencaoHoraCents: number;
 };
 
-export type FilamentoOpt = {
-  id: string;
+/** Cor e material são o que casa o rolo com o que veio do arquivo fatiado. */
+export type FilamentoOpt = RoloParaCasar & {
   label: string;
-  /** Usado para casar o rolo com o material que veio do arquivo fatiado. */
-  material: string;
   /** g/cm³ do rolo, quando cadastrada: converte volume/comprimento em gramas. */
   densidade: number | null;
   custoPorGrama: number;
-  pesoRestanteG: number;
 };
 
 export type ProjetoOpt = { id: string; nome: string };
 
+/** De onde o formulário parte quando não é uma impressão em branco. */
+export type ImpressaoInicial = {
+  id: string;
+  /** Corrigir o registro, ou usá-lo de modelo para um novo. */
+  modo: "editar" | "repetir";
+  nome: string;
+  data: Date;
+  impressoraId: string;
+  projetoId: string | null;
+  tempoHoras: number;
+  qtdPecas: number;
+  custoExtraCents: number;
+  status: string;
+  observacoes: string | null;
+  consumos: { filamentoId: string; gramas: number }[];
+};
+
 type Linha = { filamentoId: string; gramas: string };
+
+const gramasParaInput = (g: number) =>
+  String(Math.round(g * 100) / 100).replace(".", ",");
 
 export function ImpressaoForm({
   impressoras,
   filamentos,
   projetos,
   projetoInicial,
+  inicial,
   custoKwh,
   usarDepreciacao,
 }: {
@@ -60,27 +82,45 @@ export function ImpressaoForm({
   projetos: ProjetoOpt[];
   /** Vem de /impressoes/nova?projeto=..., quando se registra a partir do projeto. */
   projetoInicial?: string;
+  inicial?: ImpressaoInicial;
   custoKwh: number;
   usarDepreciacao: boolean;
 }) {
+  const editando = inicial?.modo === "editar";
   const [state, formAction, pendente] = useActionState(
-    criarImpressao,
+    editando ? editarImpressao.bind(null, inicial.id) : criarImpressao,
     ESTADO_INICIAL,
   );
 
-  const [impressoraId, setImpressoraId] = useState(impressoras[0]?.id ?? "");
-  const [linhas, setLinhas] = useState<Linha[]>([
-    { filamentoId: filamentos[0]?.id ?? "", gramas: "" },
-  ]);
-  const [nome, setNome] = useState("");
-  const [tempo, setTempo] = useState("");
-  const [qtdPecas, setQtdPecas] = useState("1");
-  const [custoExtra, setCustoExtra] = useState("");
-  const [hoje] = useState(() => dataParaInput(new Date()));
+  // Com um rolo só não há o que escolher. Com mais de um, a linha começa vazia:
+  // um rolo já preenchido é um rolo errado que ninguém nota.
+  const linhaVazia: Linha = {
+    filamentoId: filamentos.length === 1 ? filamentos[0].id : "",
+    gramas: "",
+  };
+
+  const [impressoraId, setImpressoraId] = useState(
+    inicial?.impressoraId ?? impressoras[0]?.id ?? "",
+  );
+  const [linhas, setLinhas] = useState<Linha[]>(
+    inicial?.consumos.map((c) => ({
+      filamentoId: c.filamentoId,
+      gramas: gramasParaInput(c.gramas),
+    })) ?? [linhaVazia],
+  );
+  const [nome, setNome] = useState(inicial?.nome ?? "");
+  const [tempo, setTempo] = useState(inicial ? horasParaInput(inicial.tempoHoras) : "");
+  const [qtdPecas, setQtdPecas] = useState(String(inicial?.qtdPecas ?? 1));
+  const [custoExtra, setCustoExtra] = useState(
+    inicial?.custoExtraCents ? centsToInput(inicial.custoExtraCents).replace(".", ",") : "",
+  );
+  const [dataInicial] = useState(() =>
+    dataParaInput(editando ? inicial.data : new Date()),
+  );
 
   useEffect(() => {
-    if (state?.ok) {
-      setLinhas([{ filamentoId: filamentos[0]?.id ?? "", gramas: "" }]);
+    if (state?.ok && !inicial) {
+      setLinhas([linhaVazia]);
       setNome("");
       setTempo("");
       setQtdPecas("1");
@@ -128,7 +168,11 @@ export function ImpressaoForm({
    * não no componente de import, porque só o formulário conhece os rolos
    * cadastrados — é ele que sabe em qual rolo lançar as gramas de cada extrusora.
    */
-  function aplicarFatia(dados: DadosFatia, arquivo: string): ResultadoImportacao {
+  function aplicarFatia(
+    dados: DadosFatia,
+    arquivo: string,
+    partes: ParteImpressa[] | null,
+  ): ResultadoImportacao {
     const preenchidos: string[] = [];
     const avisos: string[] = [];
 
@@ -137,44 +181,49 @@ export function ImpressaoForm({
       preenchidos.push("tempo");
     }
 
-    const usados = new Set<string>();
-    const novas: Linha[] = [];
     let estimou = false;
+    let semRolo = 0;
+    const novas: Linha[] = [];
+    const lancar = (rolo: RoloParaCasar | null, gramas: number) => {
+      if (!rolo) semRolo++;
+      novas.push({ filamentoId: rolo?.id ?? "", gramas: gramasParaInput(gramas) });
+    };
 
-    for (const consumo of dados.consumos) {
-      // Um rolo por extrusora: repetir o mesmo rolo em duas linhas somaria
-      // gramas no rolo errado.
-      const livres = filamentos.filter((f) => !usados.has(f.id));
-      const disponiveis = livres.length > 0 ? livres : filamentos;
-      const casado = consumo.material
-        ? disponiveis.find((f) => f.material.toUpperCase() === consumo.material)
-        : undefined;
-      const rolo = casado ?? disponiveis[0];
-      if (!rolo) break;
-
-      const g = gramasDoConsumo(
-        consumo,
-        rolo.densidade ?? densidadeDoMaterial(consumo.material ?? rolo.material),
-      );
-      if (!g) continue;
-
-      usados.add(rolo.id);
-      novas.push({
-        filamentoId: rolo.id,
-        gramas: g.gramas.toFixed(1).replace(".", ","),
-      });
-      estimou = estimou || g.estimado;
-
-      if (consumo.material && !casado) {
-        avisos.push(
-          `Nenhum rolo ativo de ${consumo.material}: lancei em ${rolo.label}. Troque se não for esse.`,
+    if (partes) {
+      const material = dados.consumos.find((c) => c.material)?.material ?? null;
+      for (const p of partes) {
+        lancar(
+          filamentos.length === 1 ? filamentos[0] : acharRolo(p, material, filamentos),
+          p.gramas,
         );
+      }
+    } else {
+      for (const consumo of dados.consumos) {
+        // G-code não diz a cor. Só há certeza quando existe um rolo do material.
+        const doMaterial = filamentos.filter(
+          (f) => !consumo.material || f.material.toUpperCase() === consumo.material,
+        );
+        const rolo = doMaterial.length === 1 ? doMaterial[0] : null;
+        const g = gramasDoConsumo(
+          consumo,
+          rolo?.densidade ?? densidadeDoMaterial(consumo.material),
+        );
+        if (!g) continue;
+        estimou = estimou || g.estimado;
+        lancar(rolo, g.gramas);
       }
     }
 
     if (novas.length > 0) {
       setLinhas(novas);
-      preenchidos.push(novas.length > 1 ? "gramas de cada rolo" : "gramas");
+      preenchidos.push(novas.length > 1 ? "gramas de cada cor" : "gramas");
+    }
+    if (semRolo > 0) {
+      avisos.push(
+        semRolo === 1
+          ? "O arquivo não diz de qual rolo saiu uma das linhas: escolha abaixo."
+          : `O arquivo não diz de qual rolo saíram ${semRolo} linhas: escolha abaixo.`,
+      );
     }
 
     if (estimou) {
@@ -183,7 +232,7 @@ export function ImpressaoForm({
       );
     }
 
-    const sugestao = dados.objetos[0] ?? nomeDoArquivo(arquivo);
+    const sugestao = sugerirNome(arquivo, dados.objetos);
     if (!nome.trim() && sugestao) {
       setNome(sugestao);
       preenchidos.push("nome");
@@ -198,12 +247,24 @@ export function ImpressaoForm({
     return { preenchidos, avisos };
   }
 
+  const semRolo = linhas.some((l) => !l.filamentoId && parseDecimal(l.gramas) > 0);
+
   return (
     <form action={formAction} className="grid gap-6 lg:grid-cols-[1fr_340px]">
       <div className="space-y-5">
-        <Alerta state={state} sucesso="Impressão registrada e estoque atualizado." />
+        <Alerta
+          state={state}
+          sucesso={
+            editando
+              ? "Correção salva e estoque acertado."
+              : "Impressão registrada e estoque atualizado."
+          }
+        />
+        {inicial && !editando && (
+          <input type="hidden" name="repetirDe" value={inicial.id} />
+        )}
 
-        <ImportarFatia onImportar={aplicarFatia} />
+        {!inicial && <ImportarFatia onImportar={aplicarFatia} />}
 
         <div className="grid gap-5 sm:grid-cols-[1fr_170px]">
           <Field label="O que foi impresso">
@@ -216,7 +277,7 @@ export function ImpressaoForm({
             />
           </Field>
           <Field label="Data">
-            <Input name="data" type="date" defaultValue={hoje} />
+            <Input name="data" type="date" defaultValue={dataInicial} />
           </Field>
         </div>
 
@@ -240,7 +301,7 @@ export function ImpressaoForm({
             label="Projeto (opcional)"
             hint="O custo desta impressão entra no total do projeto."
           >
-            <Select name="projetoId" defaultValue={projetoInicial ?? ""}>
+            <Select name="projetoId" defaultValue={projetoInicial ?? inicial?.projetoId ?? ""}>
               <option value="">Impressão avulsa</option>
               {projetos.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -262,10 +323,7 @@ export function ImpressaoForm({
               variant="secondary"
               className="px-2.5 py-1 text-xs"
               onClick={() =>
-                setLinhas((ls) => [
-                  ...ls,
-                  { filamentoId: filamentos[0]?.id ?? "", gramas: "" },
-                ])
+                setLinhas((ls) => [...ls, linhaVazia])
               }
             >
               + Adicionar rolo
@@ -287,8 +345,10 @@ export function ImpressaoForm({
                       onChange={(e) =>
                         atualizar(i, { filamentoId: e.target.value })
                       }
-                      className={`${inputCls} flex-1`}
+                      aria-label="Rolo"
+                      className={`${inputCls} flex-1 ${!linha.filamentoId && g > 0 ? "border-amber-600" : ""}`}
                     >
+                      <option value="">Escolha o rolo</option>
                       {filamentos.map((f) => (
                         <option key={f.id} value={f.id}>
                           {f.label} ({formatNumero(f.pesoRestanteG)} g)
@@ -301,7 +361,7 @@ export function ImpressaoForm({
                       inputMode="decimal"
                       placeholder="gramas"
                       onChange={(e) => atualizar(i, { gramas: e.target.value })}
-                      className={`${inputCls} w-28`}
+                      className={`${inputCls} max-w-28`}
                     />
                     {linhas.length > 1 && (
                       <Button
@@ -363,7 +423,7 @@ export function ImpressaoForm({
           label="Resultado"
           hint="Falhas continuam custando dinheiro — registre-as para o total ficar honesto."
         >
-          <Select name="status" defaultValue="sucesso">
+          <Select name="status" defaultValue={editando ? inicial.status : "sucesso"}>
             <option value="sucesso">Sucesso</option>
             <option value="parcial">Parcial (saiu, mas com defeito)</option>
             <option value="falha">Falha (perdi o material)</option>
@@ -371,15 +431,23 @@ export function ImpressaoForm({
         </Field>
 
         <Field label="Observações (opcional)">
-          <Textarea name="observacoes" rows={2} placeholder="0.2mm, 15% infill..." />
+          <Textarea
+            name="observacoes"
+            rows={2}
+            defaultValue={inicial?.observacoes ?? ""}
+            placeholder="0.2mm, 15% infill..."
+          />
         </Field>
 
-        <Field
-          label="Foto da peça (opcional)"
-          hint={`Fica salva junto com o registro. Até ${TAMANHO_MAX_MB} MB. Dá para adicionar depois, pela lista de impressões.`}
-        >
-          <Input type="file" name="foto" accept={TIPOS_ACEITOS} className="py-1.5" />
-        </Field>
+        {/* Na correção a foto tem os próprios botões, ao lado do formulário. */}
+        {!editando && (
+          <Field
+            label="Foto da peça (opcional)"
+            hint={`Fica salva junto com o registro. Até ${TAMANHO_MAX_MB} MB. Dá para adicionar depois, pelo histórico.`}
+          >
+            <Input type="file" name="foto" accept={TIPOS_ACEITOS} className="py-1.5" />
+          </Field>
+        )}
       </div>
 
       {/* --- breakdown ao vivo --- */}
@@ -437,34 +505,24 @@ export function ImpressaoForm({
 
             <Button
               type="submit"
-              disabled={pendente || linhasValidas.length === 0}
+              disabled={pendente || linhasValidas.length === 0 || semRolo}
               className="!mt-4 w-full"
             >
-              {pendente ? "Salvando..." : "Registrar impressão"}
+              {pendente ? "Salvando..." : editando ? "Salvar correção" : "Registrar impressão"}
             </Button>
 
-            <p className="text-center text-xs text-zinc-600">
-              Os valores acima ficam congelados neste registro.
+            <p className="text-center text-xs text-zinc-400">
+              {semRolo
+                ? "Falta escolher o rolo de uma das linhas."
+                : editando
+                  ? "Os preços do dia da impressão continuam valendo."
+                  : "Os valores acima ficam congelados neste registro."}
             </p>
           </div>
         </div>
       </aside>
     </form>
   );
-}
-
-/**
- * Nome da peça a partir do nome do arquivo. Prusa e Orca batizam a exportação
- * de "Suporte_0.2mm_PLA_MK3S_1h6m.gcode": o que interessa é o que vem antes do
- * perfil de fatiamento.
- */
-function nomeDoArquivo(arquivo: string): string {
-  return arquivo
-    .replace(/\.(gcode|gco|g|3mf)$/i, "")
-    .replace(/\.gcode$/i, "") // "peca.gcode.3mf"
-    .replace(/_\d+(?:\.\d+)?mm_.*$/i, "")
-    .replace(/[_-]+/g, " ")
-    .trim();
 }
 
 function Linha2({

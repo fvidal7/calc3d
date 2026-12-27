@@ -45,6 +45,10 @@ model Configuracao {
   /// Em quantos dias o dinheiro cai. Marketplace costuma pagar em D+30.
   prazoRecebimentoDias Int @default(30)
 
+  // --- pasta dos modelos (fase 7) ---
+  /// Onde ficam os .scad e os .3mf. Null = procurar ../Modelagem3d.
+  pastaModelos String?
+
   atualizadoEm DateTime @updatedAt
 }
 
@@ -71,6 +75,9 @@ model Filamento {
   marca    String
   material String // PLA, PETG, ABS, TPU, ASA...
   cor      String
+  /// "#dcc7a1". Null = deduzida do nome da cor (ver lib/rolos.ts). É por ela que
+  /// o rolo casa com a cor que o fatiador gravou no 3MF.
+  corHex   String?
 
   densidade     Float? // g/cm³, opcional: converte volume -> gramas
   pesoLiquidoG  Float  @default(1000) // peso do filamento, já sem o carretel
@@ -139,11 +146,26 @@ model Produto {
   /// Caminho público da foto do produto (ex.: /uploads/abc.jpg).
   foto String?
 
+  // --- catálogo de modelos (fase 7) ---
+  /// Agrupa a grade do catálogo ("Marcador", "Tubo"). Texto livre.
+  categoria String?
+  /// pasta (veio de um .scad) | arquivo (3MF solto na tela) | manual
+  origem    String  @default("manual")
+  /// Nome do .scad sem extensão: é a chave que liga o modelo à pasta, e o que
+  /// impede a próxima leitura de criar o mesmo modelo de novo.
+  fonte     String? @unique
+  /// Render escolhido, relativo à pasta dos modelos. Null = automático.
+  capa      String?
+
   criadoEm DateTime @default(now())
 
-  /// As ordens de produção. O custo do produto é a média ponderada delas.
+  /// As ordens de produção. O custo do produto é a média ponderada delas; as
+  /// impressões soltas do catálogo ficam fora do estoque de venda de propósito:
+  /// presente impresso não é peça parada na prateleira.
   projetos   Projeto[]
   vendaItens VendaItem[]
+  arquivos   Arquivo[]
+  impressoes Impressao[]
 
   @@index([ativo])
 }
@@ -317,6 +339,16 @@ model Impressao {
   projetoId String?
   projeto   Projeto? @relation(fields: [projetoId], references: [id], onDelete: SetNull)
 
+  /// De qual modelo do catálogo saiu, e de qual arquivo. Null nas impressões
+  /// digitadas à mão.
+  produtoId String?
+  produto   Produto? @relation(fields: [produtoId], references: [id], onDelete: SetNull)
+  arquivoId String?
+  arquivo   Arquivo? @relation(fields: [arquivoId], references: [id], onDelete: SetNull)
+  /// Miniatura congelada: refatiar o arquivo depois não troca a imagem do que
+  /// já foi impresso.
+  miniatura String?
+
   tempoHoras      Float
   qtdPecas        Int     @default(1)
   status          String  @default("sucesso") // sucesso | falha | parcial
@@ -338,10 +370,12 @@ model Impressao {
 
   criadoEm DateTime             @default(now())
   consumos ImpressaoFilamento[]
+  trabalho Trabalho?
 
   @@index([data])
   @@index([status])
   @@index([projetoId])
+  @@index([produtoId])
 }
 
 /// Consumo de um rolo específico dentro de uma impressão (suporta multimaterial).
@@ -356,6 +390,106 @@ model ImpressaoFilamento {
   custoPorGramaSnap Float // R$/g congelado
   custoCents        Int
 
+  /// Quanto saiu MESMO do rolo: menos que o usado quando ele zerou no meio, e 0
+  /// quando a impressão foi recuperada sem mexer no estoque. É o que "Desfazer"
+  /// devolve. Null nos registros anteriores à fase 7 (= gramasUsadas).
+  gramasBaixadas Float?
+
   @@index([impressaoId])
   @@index([filamentoId])
+}
+
+// ---------------------------------------------------------------------
+// Fase 7: a pasta dos modelos, a fila e as listas
+// ---------------------------------------------------------------------
+
+/// Um 3MF. O Calc3D só LÊ a pasta: aqui fica o que o arquivo dizia na última
+/// leitura, para as telas não precisarem abrir ZIP a cada visita.
+model Arquivo {
+  id String @id @default(cuid())
+
+  /// Relativo à pasta dos modelos, com "/". Null = arquivo solto na tela, que
+  /// foi lido no navegador e não existe na pasta.
+  caminho String? @unique
+  nome    String
+
+  /// Identidade do CONTEÚDO (md5 do G-code). Salvar de novo sem refatiar não
+  /// muda o hash; refatiar muda, e aí o arquivo volta a pedir confirmação.
+  hash         String
+  tamanhoBytes Int      @default(0)
+  modificadoEm DateTime
+
+  /// Falso = é só o projeto do slicer, ainda sem tempo nem gramas.
+  fatiado    Boolean @default(false)
+  tempoHoras Float   @default(0)
+  gramas     Float   @default(0)
+  material   String?
+  /// JSON de ParteImpressa[] (ver lib/tresmf.ts): um item por trecho entre
+  /// pausas, com gramas, cor e o rolo escolhido da última vez.
+  partes     String  @default("[]")
+  miniatura  String?
+
+  /// Dentro de uma pasta "..._antigos": versão superada, fora da frente.
+  antigo Boolean @default(false)
+  /// Não está mais na pasta. O registro fica por causa do histórico.
+  sumiu  Boolean @default(false)
+
+  produtoId String?
+  produto   Produto? @relation(fields: [produtoId], references: [id], onDelete: SetNull)
+
+  criadoEm DateTime @default(now())
+
+  trabalhos  Trabalho[]
+  impressoes Impressao[]
+
+  @@index([produtoId])
+  @@index([hash])
+}
+
+/// A imagem da placa que o slicer grava no 3MF. Mora no banco (uns 10 KB cada)
+/// para o histórico não perder a figura quando o arquivo sai da pasta.
+model Miniatura {
+  hash String @id
+  png  Bytes
+}
+
+/// Um arquivo a imprimir. É o que a tela Início pede para confirmar.
+///   novo       apareceu na pasta e ninguém disse nada ainda
+///   fila       vai ser impresso
+///   feito      virou uma Impressao
+///   dispensado a pessoa disse que não imprimiu
+model Trabalho {
+  id        String  @id @default(cuid())
+  arquivoId String
+  arquivo   Arquivo @relation(fields: [arquivoId], references: [id], onDelete: Cascade)
+
+  listaId String?
+  lista   Lista?  @relation(fields: [listaId], references: [id], onDelete: SetNull)
+
+  estado String @default("novo")
+  /// Para onde "Desfazer" devolve: novo ou fila.
+  estadoAnterior String?
+
+  impressaoId String?    @unique
+  impressao   Impressao? @relation(fields: [impressaoId], references: [id], onDelete: SetNull)
+
+  criadoEm    DateTime  @default(now())
+  resolvidoEm DateTime?
+
+  @@index([estado])
+  @@index([listaId])
+  @@index([arquivoId])
+}
+
+/// "Presentes de Natal": o que imprimir para um fim, com o que já saiu riscado.
+/// Não tem custo próprio de propósito: ele é a soma das impressões dos itens.
+model Lista {
+  id        String  @id @default(cuid())
+  nome      String
+  nota      String?
+  arquivada Boolean @default(false)
+
+  criadoEm DateTime @default(now())
+
+  itens Trabalho[]
 }

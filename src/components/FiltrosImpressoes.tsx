@@ -26,6 +26,15 @@ export function FiltrosImpressoes({
 }) {
   const [periodo, setPeriodo] = useState(filtro.periodo);
 
+  const [abrirMais] = useState(
+    Boolean(
+      filtro.impressora ||
+        filtro.material ||
+        filtro.projeto ||
+        filtro.ordem !== "data_desc",
+    ),
+  );
+
   const temFiltro = Boolean(
     filtro.q ||
       filtro.status ||
@@ -43,7 +52,12 @@ export function FiltrosImpressoes({
       exportHref={exportHref}
     >
       <Field label="Buscar">
-        <Input name="q" defaultValue={filtro.q} placeholder="Nome ou observação" />
+        <Input
+          name="q"
+          type="search"
+          defaultValue={filtro.q}
+          placeholder="Nome, modelo, cor ou observação"
+        />
       </Field>
 
       <Field label="Período">
@@ -81,49 +95,60 @@ export function FiltrosImpressoes({
         </Select>
       </Field>
 
-      <Field label="Impressora">
-        <Select name="impressora" defaultValue={filtro.impressora}>
-          <option value="">Todas</option>
-          {impressoras.map((i) => (
-            <option key={i.id} value={i.id}>
-              {i.nome}
-            </option>
-          ))}
-        </Select>
-      </Field>
+      {/* Fechado, os campos continuam no formulário: o filtro não se perde. */}
+      <details
+        open={abrirMais}
+        className="col-span-full"
+      >
+        <summary className="cursor-pointer text-xs text-zinc-400 hover:text-zinc-100">
+          Mais filtros
+        </summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Field label="Impressora">
+            <Select name="impressora" defaultValue={filtro.impressora}>
+              <option value="">Todas</option>
+              {impressoras.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.nome}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
-      <Field label="Material">
-        <Select name="material" defaultValue={filtro.material}>
-          <option value="">Todos</option>
-          {materiais.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-        </Select>
-      </Field>
+          <Field label="Material">
+            <Select name="material" defaultValue={filtro.material}>
+              <option value="">Todos</option>
+              {materiais.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
-      <Field label="Projeto">
-        <Select name="projeto" defaultValue={filtro.projeto}>
-          <option value="">Todos</option>
-          <option value="avulsa">Sem projeto</option>
-          {projetos.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.nome}
-            </option>
-          ))}
-        </Select>
-      </Field>
+          <Field label="Projeto">
+            <Select name="projeto" defaultValue={filtro.projeto}>
+              <option value="">Todos</option>
+              <option value="avulsa">Sem projeto</option>
+              {projetos.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nome}
+                </option>
+              ))}
+            </Select>
+          </Field>
 
-      <Field label="Ordenar por">
-        <Select name="ordem" defaultValue={filtro.ordem}>
-          {ORDENS.map((o) => (
-            <option key={o.valor} value={o.valor}>
-              {o.label}
-            </option>
-          ))}
-        </Select>
-      </Field>
+          <Field label="Ordenar por">
+            <Select name="ordem" defaultValue={filtro.ordem}>
+              {ORDENS.map((o) => (
+                <option key={o.valor} value={o.valor}>
+                  {o.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        </div>
+      </details>
     </BarraFiltro>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import type { ActionState } from "@/lib/actionState";
+import { useAviso } from "./Aviso";
 import { Button } from "./ui";
 
 /**
@@ -13,14 +14,21 @@ export function AcaoBotao({
   confirmar,
   children,
   variant = "ghost",
+  grande = false,
+  aviso,
 }: {
   acao: () => Promise<ActionState>;
   confirmar?: string;
   children: ReactNode;
   variant?: "primary" | "secondary" | "ghost" | "danger";
+  /** Ação principal da tela, no tamanho dos outros botões. */
+  grande?: boolean;
+  /** Dito no rodapé quando dá certo e nada muda na tela em que se clicou. */
+  aviso?: string;
 }) {
   const [pendente, iniciar] = useTransition();
   const [erro, setErro] = useState<string | null>(null);
+  const avisar = useAviso();
 
   return (
     <span className="relative inline-flex flex-col items-end">
@@ -28,13 +36,14 @@ export function AcaoBotao({
         type="button"
         variant={variant}
         disabled={pendente}
-        className="px-2.5 py-1 text-xs"
+        className={grande ? "" : "px-2.5 py-1 text-xs"}
         onClick={() => {
           if (confirmar && !window.confirm(confirmar)) return;
           setErro(null);
           iniciar(async () => {
             const r = await acao();
             if (r?.erro) setErro(r.erro);
+            else if (aviso) avisar({ texto: aviso });
           });
         }}
       >

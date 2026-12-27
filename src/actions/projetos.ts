@@ -302,6 +302,9 @@ export async function venderImpressao(id: string): Promise<ActionState> {
     data: {
       nome: impressao.nome,
       dataInicio: impressao.data,
+      // Veio do catálogo: o projeto nasce como produção daquele modelo, e a venda
+      // já conta para ele.
+      produtoId: impressao.produtoId,
       impressoes: { connect: { id } },
     },
   });

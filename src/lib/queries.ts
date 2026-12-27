@@ -1,7 +1,7 @@
 import type { Prisma, Produto } from "@/generated/prisma/client";
 import { calcularProjeto, custoPorGrama } from "./custo";
 import { prisma } from "./db";
-import { type FiltroVendas, whereVendas } from "./filtros";
+import { A_VENDA, type FiltroVendas, whereVendas } from "./filtros";
 import {
   custoMedioProduto,
   estoqueProduto,
@@ -598,11 +598,17 @@ export type ItemParaPedido = {
  * dono só, e uma segunda consulta "mais leve" com a mesma conta é exatamente
  * como os dois números começam a divergir.
  */
-export async function getItensParaPedido(): Promise<ItemParaPedido[]> {
+export async function getItensParaPedido(
+  /** Produto pedido pela URL: entra mesmo sem nunca ter sido vendido. */
+  incluir?: string,
+): Promise<ItemParaPedido[]> {
   const [catalogo, projetos, vendas] = await Promise.all([
     // Descontinuado não entra: ele existe para o histórico, não para vender de
     // novo. Quem quiser vender o resto do estoque reativa o produto.
-    prisma.produto.findMany({ where: { ativo: true }, orderBy: { nome: "asc" } }),
+    prisma.produto.findMany({
+      where: { ativo: true, OR: [A_VENDA, ...(incluir ? [{ id: incluir }] : [])] },
+      orderBy: { nome: "asc" },
+    }),
     getProjetos(),
     vendasParaCalculo(),
   ]);
